@@ -1,0 +1,22 @@
+{
+  "entity": {
+    "camera": {
+      "camera": {
+        "default": "mdi:cctv"
+      }
+    },
+    "select": {
+      "app_cleaning_mode": {
+        "default": "mdi:robot-vacuum"
+      },
+      "scrub_intensity": {
+        "default": "mdi:waves"
+      }
+    }
+  },
+  "services": {
+    "clean": {
+      "service": "mdi:robot-vacuum"
+    }
+  }
+}

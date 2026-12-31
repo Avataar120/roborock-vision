@@ -1,0 +1,126 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Roborock account",
+        "description": "Choose the Roborock account of your vacuum.",
+        "data": {
+          "roborock_entry_id": "Roborock account"
+        }
+      },
+      "pattern": {
+        "title": "Roborock Vision",
+        "description": "The pattern is only needed for the live video.",
+        "data": {
+          "camera_pin": "Video pattern",
+          "dashboard": "Show the dashboard in the sidebar",
+          "dashboard_title": "Dashboard name"
+        },
+        "data_description": {
+          "camera_pin": "Digits of the pattern you draw in the Roborock app to open the video. The dots are numbered left to right from the top: 1 2 3 / 4 5 6 / 7 8 9. Include every dot the line passes through. Only the digest the vacuum requires is stored. Leave blank if your vacuum has no live video."
+        }
+      }
+    },
+    "error": {
+      "invalid_pattern": "Enter the pattern as 4 to 9 digits from 1 to 9, with no repeated dots. The dots are numbered left to right from the top: 1 2 3 / 4 5 6 / 7 8 9."
+    },
+    "abort": {
+      "no_roborock": "Set up the built-in Roborock integration and wait until it is running first.",
+      "already_configured": "This Roborock account is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Roborock Vision",
+        "data": {
+          "camera_pin": "Video pattern",
+          "dashboard": "Show the dashboard in the sidebar",
+          "dashboard_title": "Dashboard name"
+        },
+        "data_description": {
+          "camera_pin": "Digits of the pattern you draw in the Roborock app to open the video. The dots are numbered left to right from the top: 1 2 3 / 4 5 6 / 7 8 9. Include every dot the line passes through. Only the digest the vacuum requires is stored. Leave blank to keep the current pattern."
+        }
+      }
+    },
+    "error": {
+      "invalid_pattern": "Enter the pattern as 4 to 9 digits from 1 to 9, with no repeated dots. The dots are numbered left to right from the top: 1 2 3 / 4 5 6 / 7 8 9."
+    }
+  },
+  "entity": {
+    "camera": {
+      "camera": {
+        "name": "Camera"
+      }
+    },
+    "select": {
+      "app_cleaning_mode": {
+        "name": "App cleaning mode",
+        "state": {
+          "vac_and_mop": "Vacuum and mop",
+          "vac_then_mop": "Vacuum, then mop",
+          "vacuum": "Vacuum only",
+          "mop": "Mop only",
+          "smart_mode": "SmartPlan"
+        }
+      },
+      "scrub_intensity": {
+        "name": "Scrub intensity",
+        "state": {
+          "soft": "Soft",
+          "standard": "Standard",
+          "strong": "Strong",
+          "extreme": "Extreme"
+        }
+      }
+    }
+  },
+  "services": {
+    "clean": {
+      "name": "Clean",
+      "description": "Starts cleaning some rooms, or everywhere, with the current cleaning mode.",
+      "fields": {
+        "entity_id": {
+          "name": "Vacuum",
+          "description": "Vacuum to start."
+        },
+        "rooms": {
+          "name": "Rooms",
+          "description": "List of room numbers, as given by the roborock.get_maps action. Leave empty to clean everywhere."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "camera_pin_required": {
+      "message": "Set the video pattern in the integration options first."
+    },
+    "camera_answer_timeout": {
+      "message": "The vacuum did not send the video in time."
+    },
+    "command_failed": {
+      "message": "Command {command} failed."
+    },
+    "pattern_refused": {
+      "message": "The vacuum refused the pattern. Check it in the integration options."
+    },
+    "drive_needs_video": {
+      "message": "Wait for the video before moving the vacuum."
+    },
+    "drive_while_cleaning": {
+      "message": "A cleaning is in progress: finish or stop it before moving the vacuum."
+    },
+    "map_not_ready": {
+      "message": "The map of the vacuum is not available yet."
+    },
+    "object_gone": {
+      "message": "This object is no longer on the map."
+    },
+    "photo_unavailable": {
+      "message": "The vacuum did not send the photo."
+    },
+    "vacuum_not_found": {
+      "message": "{entity_id} is not a vacuum handled by Roborock Vision."
+    }
+  }
+}

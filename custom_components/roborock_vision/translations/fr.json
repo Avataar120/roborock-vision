@@ -1,0 +1,126 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Compte Roborock",
+        "description": "Choisissez le compte Roborock du robot.",
+        "data": {
+          "roborock_entry_id": "Compte Roborock"
+        }
+      },
+      "pattern": {
+        "title": "Roborock Vision",
+        "description": "Le schéma ne sert qu'à la vidéo en direct.",
+        "data": {
+          "camera_pin": "Schéma vidéo",
+          "dashboard": "Afficher le dashboard dans le menu latéral",
+          "dashboard_title": "Nom du dashboard"
+        },
+        "data_description": {
+          "camera_pin": "Chiffres du schéma que vous dessinez dans l'application Roborock pour ouvrir la vidéo. Les points sont numérotés de gauche à droite depuis le haut : 1 2 3 / 4 5 6 / 7 8 9. Indiquez chaque point traversé par le trait. Seule l'empreinte demandée par le robot est enregistrée. Laissez vide si votre robot n'a pas de vidéo en direct."
+        }
+      }
+    },
+    "error": {
+      "invalid_pattern": "Saisissez le schéma sous forme de 4 à 9 chiffres de 1 à 9, sans répétition. Les points sont numérotés de gauche à droite depuis le haut : 1 2 3 / 4 5 6 / 7 8 9."
+    },
+    "abort": {
+      "no_roborock": "L'intégration Roborock doit d'abord être installée et démarrée.",
+      "already_configured": "Ce compte Roborock est déjà configuré."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Roborock Vision",
+        "data": {
+          "camera_pin": "Schéma vidéo",
+          "dashboard": "Afficher le dashboard dans le menu latéral",
+          "dashboard_title": "Nom du dashboard"
+        },
+        "data_description": {
+          "camera_pin": "Chiffres du schéma que vous dessinez dans l'application Roborock pour ouvrir la vidéo. Les points sont numérotés de gauche à droite depuis le haut : 1 2 3 / 4 5 6 / 7 8 9. Indiquez chaque point traversé par le trait. Seule l'empreinte demandée par le robot est enregistrée. Laissez vide pour garder le schéma actuel."
+        }
+      }
+    },
+    "error": {
+      "invalid_pattern": "Saisissez le schéma sous forme de 4 à 9 chiffres de 1 à 9, sans répétition. Les points sont numérotés de gauche à droite depuis le haut : 1 2 3 / 4 5 6 / 7 8 9."
+    }
+  },
+  "entity": {
+    "camera": {
+      "camera": {
+        "name": "Caméra"
+      }
+    },
+    "select": {
+      "app_cleaning_mode": {
+        "name": "Mode de nettoyage de l'application",
+        "state": {
+          "vac_and_mop": "Aspirer et laver",
+          "vac_then_mop": "Aspirer puis laver",
+          "vacuum": "Aspirer seulement",
+          "mop": "Laver seulement",
+          "smart_mode": "SmartPlan"
+        }
+      },
+      "scrub_intensity": {
+        "name": "Frottement",
+        "state": {
+          "soft": "Doux",
+          "standard": "Standard",
+          "strong": "Fort",
+          "extreme": "Extrême"
+        }
+      }
+    }
+  },
+  "services": {
+    "clean": {
+      "name": "Nettoyer",
+      "description": "Lance le nettoyage de certaines pièces, ou partout, avec le mode de nettoyage actuel.",
+      "fields": {
+        "entity_id": {
+          "name": "Robot",
+          "description": "Robot à démarrer."
+        },
+        "rooms": {
+          "name": "Pièces",
+          "description": "Liste des numéros de pièces, donnés par l'action roborock.get_maps. Laissez vide pour nettoyer partout."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "camera_pin_required": {
+      "message": "Indiquez d'abord le schéma vidéo dans les options de l'intégration."
+    },
+    "camera_answer_timeout": {
+      "message": "Le robot n'a pas envoyé la vidéo à temps."
+    },
+    "command_failed": {
+      "message": "La commande {command} a échoué."
+    },
+    "pattern_refused": {
+      "message": "Le robot a refusé le schéma. Vérifiez-le dans les options de l'intégration."
+    },
+    "drive_needs_video": {
+      "message": "Attendez que la vidéo soit affichée avant de déplacer le robot."
+    },
+    "drive_while_cleaning": {
+      "message": "Un nettoyage est en cours : terminez-le ou arrêtez-le avant de déplacer le robot."
+    },
+    "map_not_ready": {
+      "message": "La carte du robot n'est pas encore disponible."
+    },
+    "object_gone": {
+      "message": "Cet objet n'est plus sur la carte."
+    },
+    "photo_unavailable": {
+      "message": "Le robot n'a pas envoyé la photo."
+    },
+    "vacuum_not_found": {
+      "message": "{entity_id} n'est pas un robot géré par Roborock Vision."
+    }
+  }
+}

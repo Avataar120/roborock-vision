@@ -1,0 +1,13 @@
+clean:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          filter:
+            integration: roborock
+            domain: vacuum
+    rooms:
+      example: "[16, 17]"
+      selector:
+        object:
