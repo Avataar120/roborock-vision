@@ -6,7 +6,7 @@ A ready-made dashboard for Roborock vacuums in Home Assistant, with the live vid
 
 It works next to the built-in [Roborock integration](https://www.home-assistant.io/integrations/roborock/) and does not replace it. It adds:
 
-- a **dashboard** that you add in two clicks, built from the entities of your own vacuums: map, controls, dock, history and maintenance;
+- a **ready-made dashboard**, with nothing to build or configure. You [add it from the Home Assistant menu](#add-the-ready-made-dashboard) and it fills itself with your own vacuums: map, controls, dock, history and maintenance;
 - a **map** where you touch a room to clean it, or a detected object or pet to see its photo;
 - the **live video**, with arrows to drive the vacuum and a button to send it back to its dock;
 - the **cleaning modes of the Roborock app**, including *vacuum, then mop*.
@@ -59,21 +59,27 @@ Go to **Settings → Devices & services → Add integration → Roborock Vision*
    7 8 9
    ```
 
-Then [add the dashboard](#dashboard).
+If you already use `pickeld/roborock-camera`, remove it first: only one of the two can use the camera at a time.
+
+### Add the ready-made dashboard
+
+The whole dashboard comes with the integration. Home Assistant only needs you to add it, once:
+
+1. Go to **Settings → Dashboards** and select **Add dashboard**.
+2. Under **Community dashboards**, choose **Roborock Vision**. If it is not in the list, refresh the page of your browser.
+3. Choose a name and select **Create**.
+
+It is now in the sidebar, ready to use, with your vacuums already in it.
 
 ### Updating from version 0.1
 
-Home Assistant asks you to log in to your Roborock account. Your video pattern is kept. The dashboard is no longer added by itself: add it as explained below.
-
-If you already use `pickeld/roborock-camera`, remove it first: only one of the two can use the camera at a time.
+Home Assistant asks you to log in to your Roborock account. Your video pattern is kept. The dashboard is no longer added by itself: [add it from the menu](#add-the-ready-made-dashboard).
 
 ## Dashboard
 
-Go to **Settings → Dashboards → Add dashboard** and choose **Roborock Vision**. You choose its name, its icon and who can see it.
+The [ready-made dashboard](#add-the-ready-made-dashboard) has one page per vacuum and follows your vacuums and entities by itself. To change a page, open the dashboard, choose **Edit**, then **Take control**.
 
-It has one page per vacuum and follows your vacuums and entities by itself. To change a page, open the dashboard, choose **Edit**, then **Take control**.
-
-If Roborock Vision is not in the list, refresh the page of your browser. You can also create an empty dashboard and paste this in its **Raw configuration editor**:
+If you prefer YAML, create an empty dashboard and paste this in its **Raw configuration editor**:
 
 ```yaml
 strategy:

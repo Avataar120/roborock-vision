@@ -6,7 +6,7 @@ Un dashboard prêt à l'emploi pour les robots Roborock dans Home Assistant, ave
 
 Il fonctionne à côté de l'[intégration Roborock](https://www.home-assistant.io/integrations/roborock/) de Home Assistant et ne la remplace pas. Il ajoute :
 
-- un **dashboard** à ajouter en deux clics, construit à partir des entités de vos robots : carte, commandes, station, historique et entretien ;
+- un **dashboard tout fait**, sans rien à construire ni à configurer. Vous [l'ajoutez depuis le menu de Home Assistant](#ajouter-le-dashboard-tout-fait) et il se remplit avec vos robots : carte, commandes, station, historique et entretien ;
 - une **carte** où il suffit de toucher une pièce pour la nettoyer, ou un objet ou un animal détecté pour voir sa photo ;
 - la **vidéo en direct**, avec des flèches pour piloter le robot et un bouton pour le renvoyer à sa base ;
 - les **modes de nettoyage de l'application Roborock**, dont *aspirer puis laver*.
@@ -59,21 +59,27 @@ Allez dans **Paramètres → Appareils et services → Ajouter une intégration 
    7 8 9
    ```
 
-Ensuite, [ajoutez le dashboard](#dashboard).
+Si vous utilisez déjà `pickeld/roborock-camera`, retirez-le d'abord : un seul des deux peut utiliser la caméra à la fois.
+
+### Ajouter le dashboard tout fait
+
+Le dashboard complet est fourni avec l'intégration. Il suffit de l'ajouter une fois dans Home Assistant :
+
+1. Allez dans **Paramètres → Tableaux de bord** et choisissez **Ajouter un tableau de bord**.
+2. Sous **Tableaux de bord communautaires**, choisissez **Roborock Vision**. S'il n'est pas dans la liste, actualisez la page de votre navigateur.
+3. Choisissez un nom, puis **Créer**.
+
+Il est maintenant dans le menu latéral, prêt à l'emploi, avec vos robots déjà dedans.
 
 ### Mise à jour depuis la version 0.1
 
-Home Assistant vous demande de vous connecter à votre compte Roborock. Votre schéma vidéo est conservé. Le dashboard n'est plus ajouté tout seul : ajoutez-le comme expliqué plus bas.
-
-Si vous utilisez déjà `pickeld/roborock-camera`, retirez-le d'abord : un seul des deux peut utiliser la caméra à la fois.
+Home Assistant vous demande de vous connecter à votre compte Roborock. Votre schéma vidéo est conservé. Le dashboard n'est plus ajouté tout seul : [ajoutez-le depuis le menu](#ajouter-le-dashboard-tout-fait).
 
 ## Dashboard
 
-Allez dans **Paramètres → Tableaux de bord → Ajouter un tableau de bord** et choisissez **Roborock Vision**. Vous choisissez son nom, son icône et qui peut le voir.
+Le [dashboard tout fait](#ajouter-le-dashboard-tout-fait) a une page par robot et suit vos robots et leurs entités tout seul. Pour changer une page, ouvrez le dashboard, choisissez **Modifier**, puis **Prendre le contrôle**.
 
-Il a une page par robot et suit vos robots et leurs entités tout seul. Pour changer une page, ouvrez le dashboard, choisissez **Modifier**, puis **Prendre le contrôle**.
-
-Si Roborock Vision n'est pas dans la liste, actualisez la page de votre navigateur. Vous pouvez aussi créer un tableau de bord vide et coller ceci dans son **éditeur de configuration** :
+Si vous préférez le YAML, créez un tableau de bord vide et collez ceci dans son **éditeur de configuration** :
 
 ```yaml
 strategy:
