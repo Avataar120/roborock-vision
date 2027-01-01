@@ -34,12 +34,8 @@ Tested another model? Please [open an issue](https://github.com/Avataar120/robor
 
 ### With HACS
 
-*Available once Roborock Vision has been accepted in the HACS default list.*
-
 1. In HACS, search for **Roborock Vision** and download it.
 2. Restart Home Assistant.
-
-Until then, add it as a custom repository: in the HACS menu, open **Custom repositories**, add `https://github.com/Avataar120/roborock-vision` with the type **Integration**, then follow the same steps.
 
 ### Manual
 
