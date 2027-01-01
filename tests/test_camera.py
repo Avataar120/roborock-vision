@@ -49,7 +49,8 @@ async def test_video(hass, setup):
     assert camera.is_streaming
     assert len(vacuum.channels("SEND_ICE_TO_ROBOT")) == 1
     assert not vacuum.channels("STOP_CAMERA_PREVIEW")
-    assert {c for c, name, _ in vacuum.log if name != "GET_STATUS"} == {"cloud"}
+    others = ("GET_STATUS", "GET_CLEAN_SUMMARY")
+    assert {c for c, name, _ in vacuum.log if name not in others} == {"cloud"}
     camera.close_webrtc_session("s1")
     await hass.async_block_till_done()
     assert len(vacuum.channels("STOP_CAMERA_PREVIEW")) == 1

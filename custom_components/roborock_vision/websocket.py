@@ -28,6 +28,7 @@ from .data import all_vacuums, entities_of, find_vacuum
 from .obstacles import read_obstacles
 from .pets import FULL, SMALL, PetLibrary
 from .photos import read_photo
+from .routines import routine_of
 
 _LOGGER = logging.getLogger(__name__)
 _MAX_PHOTOS = 60
@@ -60,6 +61,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_map,
         ws_photo,
         ws_drive,
+        ws_routine,
         ws_pets,
         ws_pet_photo,
         ws_sort_pets,
@@ -268,6 +270,27 @@ async def ws_drive(
         await camera.async_end_drive()
     else:
         await camera.async_drive(*DIRECTIONS[msg["direction"]])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "roborock_vision/routine",
+        vol.Required("entity_id"): cv.entity_id,
+    }
+)
+@_command(POLICY_READ)
+async def ws_routine(
+    hass: HomeAssistant, connection: _Connection, msg: dict[str, Any]
+) -> dict[str, Any]:
+    """Return the cleanings started by the button of a routine."""
+    entry = er.async_get(hass).async_get(msg["entity_id"])
+    if (found := routine_of(entry, all_vacuums(hass))) is None:
+        raise _error("routine_not_found")
+    vacuum, routine = found
+    history = vacuum.config_entry.runtime_data.routines
+    # Without an answer of the vacuum, what is already known is still shown.
+    fresh = await history.async_refresh(vacuum)
+    return {"runs": history.runs(vacuum, routine), "fresh": fresh}
 
 
 def _find_library(hass: HomeAssistant, entity_id: str) -> PetLibrary:

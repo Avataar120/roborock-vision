@@ -10,7 +10,8 @@ Il fonctionne à côté de l'[intégration Roborock](https://www.home-assistant.
 - une **carte** où il suffit de toucher une pièce pour la nettoyer, ou un objet ou un animal détecté pour voir sa photo ;
 - vos **animaux reconnus** sur les photos du robot, avec [leur propre page](#reconnaître-vos-animaux) ;
 - la **vidéo en direct**, avec des flèches pour piloter le robot et un bouton pour le renvoyer à sa base ;
-- les **modes de nettoyage de l'application Roborock**, dont *aspirer puis laver*.
+- les **modes de nettoyage de l'application Roborock**, dont *aspirer puis laver* ;
+- un **bouton pour chaque programme** créé dans l'application Roborock. Un appui long montre ses nettoyages : ceux lancés depuis Home Assistant ou par son horaire, car le robot n'indique pas quel programme a été lancé depuis l'application. Après en avoir ajouté un dans l'application, rechargez l'intégration Roborock de Home Assistant pour le voir.
 
 L'interface est disponible en français et en anglais.
 

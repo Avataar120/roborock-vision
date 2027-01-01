@@ -148,6 +148,9 @@
     "vacuum_not_found": {
       "message": "{entity_id} n'est pas un robot géré par Roborock Vision."
     },
+    "routine_not_found": {
+      "message": "Ce bouton n'est pas un programme d'un robot géré par Roborock Vision."
+    },
     "settings_unknown": {
       "message": "Rien n'a été envoyé : le robot n'indique pas les réglages à utiliser avec ce mode ({settings}). Choisissez ce mode une fois dans l'application Roborock."
     },

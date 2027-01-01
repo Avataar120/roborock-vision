@@ -15,7 +15,9 @@ const TEXTS = {
     title: "Live camera", forward: "Move forward", left: "Turn left", right: "Turn right", dock: "Return to dock", close: "Close",
     hint: "Hold an arrow to move the vacuum.", preparing: "The vacuum is getting ready…", docking: "The vacuum is returning to its dock.",
     move_failed: "Unable to move: ", dock_failed: "Unable to return to the dock: ", unavailable: "Camera unavailable",
-    map: "Map: touch a room or an object", commands: "Controls", mode: "Cleaning mode", suction: "Suction", station: "Dock",
+    map: "Map: touch a room or an object", commands: "Controls", mode: "Cleaning mode", ask_routine: "Start the routine \"{name}\"?",
+    no_runs: "No known cleaning yet.", done: "Finished", interrupted: "Interrupted", stale: "The vacuum does not answer: the latest cleanings may be missing.",
+    runs_note: "Cleanings started from Home Assistant or by the schedule of the routine. The vacuum does not tell which routine was started from the Roborock app.", history_failed: "History unavailable: ", suction: "Suction", station: "Dock",
     status: "Status", clean_percent: "Progress", dirty_box_full: "Dirty water", clean_box_empty: "Clean water", mop_intensity: "Water flow",
     cleanings: "Cleaning history", maintenance: "Maintenance and settings", clean_all: "Clean everywhere", pause: "Pause", resume: "Resume",
     ask_all: "Start cleaning all the rooms?", ask_room: "Start cleaning: ", start: "Start", cancel: "Cancel", failed: "Unable to start: ",
@@ -37,7 +39,9 @@ const TEXTS = {
     title: "Caméra en direct", forward: "Avancer", left: "Tourner à gauche", right: "Tourner à droite", dock: "Retour à la base", close: "Fermer",
     hint: "Maintenir une flèche pour déplacer le robot.", preparing: "Le robot se prépare…", docking: "Le robot retourne à sa base.",
     move_failed: "Déplacement impossible : ", dock_failed: "Retour à la base impossible : ", unavailable: "Caméra indisponible",
-    map: "Carte : toucher une pièce ou un objet", commands: "Commandes", mode: "Mode de nettoyage", suction: "Aspiration", station: "Station",
+    map: "Carte : toucher une pièce ou un objet", commands: "Commandes", mode: "Mode de nettoyage", ask_routine: "Lancer le programme « {name} » ?",
+    no_runs: "Aucun nettoyage connu pour l'instant.", done: "Terminé", interrupted: "Interrompu", stale: "Le robot ne répond pas : les derniers nettoyages peuvent manquer.",
+    runs_note: "Nettoyages lancés depuis Home Assistant ou par l'horaire du programme. Le robot n'indique pas quel programme a été lancé depuis l'application Roborock.", history_failed: "Historique indisponible : ", suction: "Aspiration", station: "Station",
     status: "État", clean_percent: "Progression", dirty_box_full: "Eau sale", clean_box_empty: "Eau propre", mop_intensity: "Débit d'eau",
     cleanings: "Nettoyages", maintenance: "Entretien et réglages", clean_all: "Nettoyer partout", pause: "Pause", resume: "Reprendre",
     ask_all: "Lancer le nettoyage de toutes les pièces ?", ask_room: "Lancer le nettoyage : ", start: "Lancer", cancel: "Annuler", failed: "Démarrage impossible : ",
@@ -97,6 +101,44 @@ const element = (tag, props = {}, ...children) => {
   return node;
 };
 const icon = (name) => { const i = document.createElement("ha-icon"); i.icon = name; return i; };
+
+// Long press on a routine: its cleanings.
+async function showRoutine(hass, entityId, name) {
+  const t = (key) => text(hass, key);
+  const list = element("div", {}, element("p", { textContent: "…" }));
+  const close = element("button", { className: "pill", textContent: t("close") });
+  const d = element("dialog", {}, element("h2", { textContent: name }), list, element("p", { className: "note", textContent: t("runs_note") }), close);
+  const host = element("div");
+  host.attachShadow({ mode: "open" }).append(element("style", { textContent: `${BUTTON}
+    dialog { width: min(92vw, 460px); max-height: 85vh; overflow: auto; font-family: var(--ha-font-family-body, Roboto, sans-serif); }
+    h2 { margin: 0 0 12px; font-size: 20px; font-weight: 500; }
+    .run { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--divider-color, #ddd); }
+    .run > div:last-child { text-align: right; }
+    .small, .note { font-size: 13px; color: var(--secondary-text-color, #666); }
+  ` }), d);
+  close.style.cssText = "display:block;margin-left:auto";
+  close.addEventListener("click", () => d.close());
+  // The end of the long press is a click too, sometimes outside the window.
+  const opened = Date.now();
+  d.addEventListener("click", (e) => { if (e.target === d && Date.now() - opened > 800) d.close(); });
+  d.addEventListener("close", () => host.remove());
+  document.body.append(host);
+  d.showModal();
+  try {
+    const { runs, fresh } = await hass.callWS({ type: `${DOMAIN}/routine`, entity_id: entityId });
+    const language = hass.locale?.language;
+    const rows = runs.map((run) => element("div", { className: "run" },
+      element("div", {}, element("div", { textContent: new Date(run.begin * 1000).toLocaleString(language, { dateStyle: "medium", timeStyle: "short" }) }),
+        element("div", { className: "small", textContent: t(run.complete ? "done" : "interrupted") })),
+      element("div", {}, element("div", { textContent: `${Math.max(1, Math.round(run.duration / 60))} min` }),
+        element("div", { className: "small", textContent: `${run.area.toLocaleString(language, { maximumFractionDigits: 1 })} m²` }))));
+    if (!rows.length) rows.push(element("p", { textContent: t("no_runs") }));
+    if (!fresh) rows.unshift(element("p", { className: "small", textContent: t("stale") }));
+    list.replaceChildren(...rows);
+  } catch (e) {
+    list.replaceChildren(element("p", { textContent: t("history_failed") + (await errorText(hass, e)) }));
+  }
+}
 
 // Asks before starting, then starts. The error, if any, is shown in the same window.
 function askAndClean(root, hass, vacuum, question, rooms) {
@@ -1003,6 +1045,18 @@ class RoborockVisionStrategy extends HTMLElement {
       const rows = roles.filter((r) => e[r]).map((r) => ({ entity: e[r], name: label(e[r], r) }));
       return rows.length ? [{ type: "entities", entities: rows, ...full }] : [];
     };
+    // The routines of the Roborock app are the only buttons without a translation key: their name is free.
+    const device = hass.entities[e.vacuum]?.device_id;
+    const routines = Object.values(hass.entities).filter((b) => device && b.device_id === device && b.platform === "roborock"
+      && b.entity_id.startsWith("button.") && !b.translation_key && !b.entity_category && !b.hidden);
+    const routine = ({ entity_id: id }, i) => {
+      const title = label(id);
+      const press = { action: "perform-action", perform_action: "button.press", target: { entity_id: id }, confirmation: { text: text(hass, "ask_routine").replace("{name}", () => title) } };
+      const history = { action: "fire-dom-event", roborock_vision: { routine: id, name: title } };
+      return { type: "tile", entity: id, name: title, icon: "mdi:play-circle-outline", hide_state: true, tap_action: press, icon_tap_action: press, hold_action: history, icon_hold_action: history,
+        // Two per line; a last one alone takes the whole line.
+        ...(i === routines.length - 1 && i % 2 === 0 && full) };
+    };
     const mode = e.app_cleaning_mode || e.cleaning_mode;
     const section = (title, cards, more) => (cards.length ? [{ type: "grid", cards: [title, ...cards], ...more }] : []);
     const path = e.vacuum.split(".")[1].replaceAll("_", "-");
@@ -1014,6 +1068,7 @@ class RoborockVisionStrategy extends HTMLElement {
           { type: "tile", entity: e.vacuum, features: [{ type: "vacuum-commands", commands: ["stop", "clean_spot", "locate", "return_home"] }], ...full },
           ...(e.camera ? [{ type: "custom:roborock-live-view-card", entity: e.camera, vacuum: e.vacuum }] : []),
           { type: "custom:roborock-start-card", vacuum: e.vacuum },
+          ...routines.map(routine),
           ...["status", "clean_percent"].filter((r) => e[r]).map((r) => tile(r)),
           ...(mode ? [subtitle("mode"), { type: "custom:roborock-choice-card", entity: mode }] : []),
           subtitle("suction"), { type: "custom:roborock-choice-card", entity: e.vacuum },
@@ -1051,6 +1106,15 @@ const LOADED = Date.now();
   }
   for (const [name, type] of Object.entries(ELEMENTS)) if (!customElements.get(name)) customElements.define(name, type);
 })();
+// Sent by the long press on a routine, see the strategy.
+if (!window.roborockVisionRoutines) {
+  window.roborockVisionRoutines = true;
+  window.addEventListener("ll-custom", (e) => {
+    const asked = e.detail?.roborock_vision;
+    const hass = document.querySelector("home-assistant")?.hass;
+    if (asked?.routine && hass) showRoutine(hass, asked.routine, asked.name);
+  });
+}
 window.customStrategies = window.customStrategies || [];
 if (!window.customStrategies.some((s) => s.type === "roborock-vision")) {
   window.customStrategies.push({

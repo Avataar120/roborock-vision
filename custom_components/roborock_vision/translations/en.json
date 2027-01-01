@@ -148,6 +148,9 @@
     "vacuum_not_found": {
       "message": "{entity_id} is not a vacuum handled by Roborock Vision."
     },
+    "routine_not_found": {
+      "message": "This button is not a routine of a vacuum handled by Roborock Vision."
+    },
     "settings_unknown": {
       "message": "Nothing was sent: the vacuum does not report the levels to use with this mode ({settings}). Choose this mode once in the Roborock app."
     },

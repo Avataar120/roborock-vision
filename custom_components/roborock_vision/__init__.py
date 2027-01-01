@@ -23,6 +23,7 @@ from .const import (
     STATIC_URL,
 )
 from .pets import async_remove_pets, pets_enabled
+from .routines import routines_store
 from .services import async_register_services
 from .websocket import async_register_commands
 
@@ -80,8 +81,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: VisionConfigEntry) -> b
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: VisionConfigEntry) -> None:
-    """Forget the devices of the account and the pets."""
+    """Forget the devices of the account, the pets and the routines."""
     await async_remove_pets(hass, entry)
+    await routines_store(hass, entry).async_remove()
     await home_store(hass, entry).async_remove()
 
 

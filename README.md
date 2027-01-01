@@ -10,7 +10,8 @@ It works next to the built-in [Roborock integration](https://www.home-assistant.
 - a **map** where you touch a room to clean it, or a detected object or pet to see its photo;
 - your **pets recognized** on the photos of the vacuum, with [their own page](#recognize-your-pets);
 - the **live video**, with arrows to drive the vacuum and a button to send it back to its dock;
-- the **cleaning modes of the Roborock app**, including *vacuum, then mop*.
+- the **cleaning modes of the Roborock app**, including *vacuum, then mop*;
+- a **button for each routine** created in the Roborock app. Hold it to see its cleanings: those started from Home Assistant or by its schedule, because the vacuum does not tell which routine was started from the app. After adding one in the app, reload the built-in Roborock integration to see it.
 
 The interface is available in English and French.
 
