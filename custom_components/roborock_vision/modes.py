@@ -5,12 +5,16 @@ The cleaning mode of the built-in integration cannot tell "vacuum and mop" from
   - app_set_clean_sequence_type: type 0 = at the same time, type 1 = one then the other
   - set_clean_motor_mode: vacuum only, mop only, SmartPlan
 Only used for vacuums that report is_clean_then_mop_mode_supported.
+
+These commands carry every setting at once. Only the choice of the user is changed: the
+other values are the ones the vacuum reports, or reported before it entered a mode that
+replaces them. When one of them is unknown, nothing is sent.
 """
 
-from collections.abc import Callable
 from typing import Any
 
 from homeassistant.exceptions import HomeAssistantError
+from roborock.device_features import DeviceFeatures
 from roborock.exceptions import RoborockException
 from roborock.roborock_typing import RoborockCommand
 
@@ -28,122 +32,168 @@ _SET_SEQUENCE = "app_set_clean_sequence_type"
 
 SCRUB = {"soft": 2, "standard": 1, "strong": 3, "extreme": 4}
 
-# Codes that belong to another mode, so they are not kept when leaving it.
-_SPECIAL_FAN = (105, 106, 109, 110)
-_SPECIAL_WATER = (200, 204, 207, 209)
-_SPECIAL_ROUTE = (302, 306)
+FAN = "fan_power"
+WATER = "water_box_mode"
+ROUTE = "mop_mode"
+SETTINGS = (FAN, WATER, ROUTE)
+
+# Codes that are a mode, not a level chosen by the user.
+_FAN_MOP_ONLY = (105, 109)
+_FAN_CUSTOM, _WATER_CUSTOM, _ROUTE_CUSTOM = 106, 204, 302
+_FAN_SMART, _WATER_SMART, _ROUTE_SMART = 110, 209, 306
+_WATER_OFF = 200
+_NOT_LEVELS = {
+    FAN: (_FAN_CUSTOM, _FAN_SMART),
+    WATER: (_WATER_OFF, _WATER_CUSTOM, _WATER_SMART),
+    ROUTE: (_ROUTE_CUSTOM, _ROUTE_SMART),
+}
+# The vacuum does not accept Max+ while mopping.
+_FAN_VACUUM_ONLY = 108
 
 
-def supports_sequence(coordinator: Any) -> bool:
+def _error(key: str, **placeholders: str) -> HomeAssistantError:
+    return HomeAssistantError(
+        translation_domain=DOMAIN,
+        translation_key=key,
+        translation_placeholders=placeholders or None,
+    )
+
+
+def supports_sequence(features: DeviceFeatures | None) -> bool:
     """Return whether this vacuum can vacuum everything, then mop."""
-    features = coordinator.properties_api.device_features
     return getattr(features, "is_clean_then_mop_mode_supported", None) is True
 
 
 class CleaningModes:
-    """Remembers what the vacuum does not report, and applies a mode."""
+    """Reads and changes the mode of one vacuum."""
 
-    def __init__(self, coordinator: Any) -> None:
-        """Initialize the modes of one vacuum."""
-        self.coordinator = coordinator
-        self.sequence = VAC_AND_MOP
-        self.scrub = "standard"
-        self.listeners: set[Callable[[], None]] = set()
+    def __init__(self, vacuum: Any) -> None:
+        """Initialize the modes, for the coordinator of a vacuum."""
+        self._vacuum = vacuum
+        # Last levels the vacuum reported, for the modes that replace them.
+        self.levels: dict[str, int] = {}
+
+    def _has(self, feature: str) -> bool:
+        return getattr(self._vacuum.features, feature, False) is True
+
+    def _level(self, status: dict[str, Any], setting: str) -> int | None:
+        """Return a level reported by the vacuum, or nothing if it is a mode."""
+        value = status.get(setting)
+        if not isinstance(value, int) or value in _NOT_LEVELS[setting]:
+            return None
+        if (
+            setting == FAN
+            and value in _FAN_MOP_ONLY
+            and self._has("is_pure_clean_mop_supported")
+        ):
+            return None
+        return value
+
+    def remember(self, status: dict[str, Any]) -> None:
+        """Note the levels of a status."""
+        for setting in SETTINGS:
+            value = self._level(status, setting)
+            if value is not None and value != _FAN_VACUUM_ONLY:
+                self.levels[setting] = value
 
     @property
     def options(self) -> list[str]:
         """Return the modes this vacuum supports."""
-        features = self.coordinator.properties_api.device_features
         options = [VAC_AND_MOP, VAC_THEN_MOP, VACUUM]
-        if getattr(features, "is_pure_clean_mop_supported", False):
+        if self._has("is_pure_clean_mop_supported"):
             options.append(MOP)
-        if getattr(features, "is_smart_clean_mode_set_supported", False):
+        if self._has("is_smart_clean_mode_set_supported"):
             options.append(SMART)
         return options
 
-    @property
-    def current(self) -> str | None:
-        """Return the current mode, which may have been changed in the app."""
-        mode = self.coordinator.properties_api.status.current_cleaning_mode_name
-        if mode == VAC_AND_MOP:
-            return self.sequence
-        return mode if mode in self.options else None
+    def current(self, status: dict[str, Any] | None) -> str | None:
+        """Return the mode the vacuum reports, or nothing if it cannot be told."""
+        if not status:
+            return None
+        fan, water, route = (status.get(setting) for setting in SETTINGS)
+        if fan is None or water is None:
+            return None
+        if fan == _FAN_SMART or water == _WATER_SMART or route == _ROUTE_SMART:
+            return SMART
+        if fan == _FAN_CUSTOM or water == _WATER_CUSTOM or route == _ROUTE_CUSTOM:
+            return None
+        if water == _WATER_OFF:
+            return VACUUM
+        if fan in _FAN_MOP_ONLY and self._has("is_pure_clean_mop_supported"):
+            return MOP
+        return next(
+            (m for m, kind in _SEQUENCES.items() if status.get("seq_type") == kind),
+            None,
+        )
 
-    async def async_apply(self, mode: str) -> None:
-        """Send a mode, keeping the suction, water flow and route in use."""
-        status = self.coordinator.properties_api.status
-        features = self.coordinator.properties_api.device_features
-        fan, water, route = status.fan_power, status.water_box_mode, status.mop_mode
-        if fan is None or fan in _SPECIAL_FAN:
-            fan = 102
-        if fan == 108 and mode != VACUUM:
-            fan = 104  # Max+ is not allowed while mopping.
-        if water is None or water in _SPECIAL_WATER:
-            slide = getattr(features, "is_water_slide_mode_supported", False)
-            water = 210 if slide else 202
-        if route is None or route in _SPECIAL_ROUTE:
-            route = 300
-        settings = {
-            "fan_power": fan,
-            "mop_mode": route,
-            "mop_power": SCRUB[self.scrub],
-            "water_box_mode": water,
-        }
-        if mode in _SEQUENCES:
-            command: RoborockCommand | str = _SET_SEQUENCE
-            params: Any = {**settings, "repeat": 1, "type": _SEQUENCES[mode]}
+    async def async_choose(self, mode: str, scrub: str | None = None) -> None:
+        """Send a mode, with the levels in use."""
+        status = await self._read()
+        if mode == SMART:
+            settings = {FAN: _FAN_SMART, ROUTE: _ROUTE_SMART, WATER: _WATER_SMART}
         else:
-            if mode == VACUUM:
-                settings.update(mop_power=0, water_box_mode=200)
-            elif mode == MOP:
-                settings.update(fan_power=105)
-            else:
-                settings = {
-                    "fan_power": 110,
-                    "mop_mode": 306,
-                    "mop_power": 7,
-                    "water_box_mode": 209,
-                }
-            command = RoborockCommand.SET_CLEAN_MOTOR_MODE
-            params = [settings]
-        await async_send(self.coordinator, command, params)
+            settings = self._settings(mode, status)
+        if scrub is not None:
+            settings["mop_power"] = SCRUB[scrub]
         if mode in _SEQUENCES:
-            self.sequence = mode
-        await self.coordinator.async_refresh()
-        for listener in self.listeners:
-            listener()
+            params: Any = {**settings, "type": _SEQUENCES[mode]}
+            if isinstance(status.get("repeat"), int):
+                params["repeat"] = status["repeat"]
+            await self._send(_SET_SEQUENCE, params)
+        else:
+            await self._send(RoborockCommand.SET_CLEAN_MOTOR_MODE, [settings])
+        await self._vacuum.async_refresh()
 
+    def _settings(self, mode: str, status: dict[str, Any]) -> dict[str, int]:
+        levels = {
+            setting: self._level(status, setting) or self.levels.get(setting)
+            for setting in SETTINGS
+        }
+        if mode == VACUUM:
+            levels[WATER] = _WATER_OFF
+        elif mode == MOP:
+            levels[FAN] = _FAN_MOP_ONLY[0]
+        elif levels[FAN] == _FAN_VACUUM_ONLY:
+            levels[FAN] = self.levels.get(FAN)
+        if missing := [setting for setting, value in levels.items() if value is None]:
+            raise _error("settings_unknown", settings=", ".join(missing))
+        return {setting: value for setting, value in levels.items() if value}
 
-async def async_send(
-    coordinator: Any, command: RoborockCommand | str, params: Any
-) -> None:
-    """Send a command, with an error that can be shown to the user."""
-    try:
-        await coordinator.properties_api.command.send(command, params=params)
-    except RoborockException as err:
-        raise HomeAssistantError(
-            translation_domain=DOMAIN,
-            translation_key="command_failed",
-            translation_placeholders={
-                "command": str(getattr(command, "value", command))
-            },
-        ) from err
+    async def async_choose_scrub(self, scrub: str) -> None:
+        """Send how hard to scrub. The mode and the levels stay the same."""
+        mode = self.current(await self._read())
+        if mode not in (VAC_AND_MOP, VAC_THEN_MOP, MOP):
+            raise _error("scrub_needs_mopping")
+        await self.async_choose(mode, scrub)
 
+    async def async_clean(self, rooms: list[int]) -> None:
+        """Clean some rooms, or everywhere, with the settings of the vacuum."""
+        status = await self._read()
+        if rooms:
+            passes = status.get("repeat")
+            params: list[Any] = [
+                {
+                    "segments": rooms,
+                    "repeat": passes if isinstance(passes, int) and passes else 1,
+                }
+            ]
+            await self._send(RoborockCommand.APP_SEGMENT_CLEAN, params)
+        else:
+            # Repeats what the vacuum reports: this changes no setting.
+            then_mop = self.current(status) == VAC_THEN_MOP
+            params = [{"clean_mop": 1}] if then_mop else []
+            await self._send(RoborockCommand.APP_START, params)
+        await self._vacuum.async_refresh()
 
-async def async_clean(
-    coordinator: Any, modes: CleaningModes | None, rooms: list[int]
-) -> None:
-    """Clean some rooms, or everywhere, with the chosen mode."""
-    mode = modes.current if modes else None
-    if modes and mode:
-        # Sent again because the vacuum does not tell which sequence it will use.
-        await modes.async_apply(mode)
-    if rooms:
-        params: dict[str, Any] = {"segments": rooms, "repeat": 1}
-        if modes:
-            params.update(clean_order_mode=0, clean_mop=0)
-        await async_send(coordinator, RoborockCommand.APP_SEGMENT_CLEAN, [params])
-    else:
-        then_mop = [{"clean_mop": 1}] if mode == VAC_THEN_MOP else []
-        await async_send(coordinator, RoborockCommand.APP_START, then_mop)
-    await coordinator.async_refresh()
+    async def _read(self) -> dict[str, Any]:
+        try:
+            return await self._vacuum.async_read_status()
+        except RoborockException as err:
+            raise _error("command_failed", command="get_status") from err
+
+    async def _send(self, command: RoborockCommand | str, params: Any) -> None:
+        try:
+            await self._vacuum.client.send(command, params)
+        except RoborockException as err:
+            name = str(getattr(command, "value", command))
+            raise _error("command_failed", command=name) from err

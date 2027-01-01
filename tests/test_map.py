@@ -7,9 +7,8 @@ import pytest
 from roborock.exceptions import RoborockException
 from vacuum_map_parser_base.map_data import ImageDimensions, Room
 
-from custom_components.roborock_vision import websocket
+from custom_components.roborock_vision import coordinator, websocket
 from custom_components.roborock_vision.obstacles import read_obstacles
-from custom_components.roborock_vision.photos import read_photo
 
 PHOTO = b"1234567890abcdef"
 
@@ -54,24 +53,17 @@ def test_damaged_map_never_fails(cut):
 def with_map(monkeypatch):
     def add(env):
         size = ImageDimensions(0, 0, 100, 200, 1, 0, lambda p: p)
-        content = SimpleNamespace(
+        parsed = SimpleNamespace(
             map_data=SimpleNamespace(
                 image=SimpleNamespace(dimensions=size),
                 rooms={
                     2: Room(0, 0, 100, 20, 2),
                     7: Room(100, 50, 200, 100, 7),
                 },
-            ),
-            raw_api_response=raw_map(block(15, record(50, 50, 49))),
+            )
         )
-        info = SimpleNamespace(
-            name="Home", rooms=[SimpleNamespace(segment_id=2, name="Kitchen")]
-        )
-        api = env.coordinator.properties_api
-        api.home = SimpleNamespace(
-            home_map_info={0: info}, home_map_content={0: content}
-        )
-        api.obstacle_photos = object()
+        monkeypatch.setattr(coordinator, "_parse", lambda raw: parsed)
+        env.coordinator.client.raw_map = raw_map(block(15, record(50, 50, 49)))
 
     return add
 
@@ -101,7 +93,7 @@ async def test_photo(hass, setup, with_map, hass_ws_client, monkeypatch):
     with_map(env)
     calls = []
 
-    async def read(trait, name):
+    async def read(client, name):
         calls.append(name)
         if len(calls) == 1:
             raise RoborockException("no")
@@ -121,14 +113,9 @@ async def test_photo(hass, setup, with_map, hass_ws_client, monkeypatch):
     assert len(calls) == 2
 
 
-async def test_thumbnail_when_the_full_photo_fails():
-    class Trait:
-        """Without the internal channel that the full photo needs."""
-
-        async def get_photo(self, name):
-            return SimpleNamespace(image_content=b"thumbnail " + name.encode())
-
-    assert await read_photo(Trait(), "abc") == b"thumbnail abc"
+def test_unreadable_map():
+    with pytest.raises(RoborockException):
+        coordinator._parse(b"not a map")
 
 
 async def test_other_vacuum(hass, setup, hass_ws_client):

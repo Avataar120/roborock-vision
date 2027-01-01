@@ -1,4 +1,4 @@
-"""Action that cleans rooms with the mode chosen in Home Assistant."""
+"""Action that cleans rooms with the current mode of the vacuum."""
 
 import voluptuous as vol
 from homeassistant.auth.permissions.const import POLICY_CONTROL
@@ -7,8 +7,7 @@ from homeassistant.exceptions import Unauthorized, UnknownUser
 from homeassistant.helpers import config_validation as cv
 
 from .const import DOMAIN
-from .data import find_coordinator, optional_modes
-from .modes import async_clean
+from .data import find_vacuum
 
 _SCHEMA = vol.Schema(
     {
@@ -26,10 +25,7 @@ async def _async_clean(call: ServiceCall) -> None:
             raise UnknownUser(context=call.context, entity_id=entity_id)
         if not user.permissions.check_entity(entity_id, POLICY_CONTROL):
             raise Unauthorized(context=call.context, entity_id=entity_id)
-    coordinator = find_coordinator(call.hass, entity_id)
-    await async_clean(
-        coordinator, optional_modes(call.hass, coordinator), call.data["rooms"]
-    )
+    await find_vacuum(call.hass, entity_id).modes.async_clean(call.data["rooms"])
 
 
 def async_register_services(hass: HomeAssistant) -> None:

@@ -3,17 +3,18 @@
 from homeassistant.const import Platform
 
 DOMAIN = "roborock_vision"
+# Used to find the public entities of the built-in integration, never its connection.
 ROBOROCK_DOMAIN = "roborock"
 
-CONF_ROBOROCK_ENTRY_ID = "roborock_entry_id"
+CONF_BASE_URL = "base_url"
+CONF_REGION = "region"
+CONF_USER_DATA = "user_data"
 CONF_CAMERA_PIN = "camera_pin"
 CONF_CAMERA_PIN_HASH = "camera_pin_hash"
-CONF_DASHBOARD = "dashboard"
-CONF_DASHBOARD_TITLE = "dashboard_title"
+
+REGIONS = ["auto", "us", "eu", "ru", "cn"]
 
 FRONTEND_FILE = "roborock-vision.js"
 STATIC_URL = "/roborock_vision_static"
-DASHBOARD_URL = "roborock-vision"
-DEFAULT_DASHBOARD_TITLE = "Roborock"
 
 PLATFORMS: list[Platform] = [Platform.CAMERA, Platform.SELECT]

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.0
+
+Changed:
+
+- Roborock Vision has its own connection to your Roborock account, by email and code. It no longer uses the internal parts of the built-in integration. After the update, Home Assistant asks you to log in. The video pattern is kept.
+- The dashboard is no longer added to the sidebar by the integration. Add it with **Settings → Dashboards → Add dashboard → Roborock Vision**.
+- Choosing a mode only changes the mode: the suction, the water flow, the route and the number of passes stay as the vacuum reports them. Nothing is sent when one of them is unknown.
+- Starting a cleaning no longer sends any setting.
+- The choice between "vacuum and mop" and "vacuum, then mop" is read from the vacuum, including when it is changed in the Roborock app.
+- The scrub intensity is unknown until it is chosen in Home Assistant, and is only sent at that moment.
+
+Fixed:
+
+- The button to return to the dock was missing when the live video card was used without naming the vacuum.
+
 ## 0.1.0
 
 First release, based on [pickeld/roborock-camera](https://github.com/pickeld/roborock-camera) 0.1.7.

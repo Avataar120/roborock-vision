@@ -1,6 +1,9 @@
 {
   "domain": "roborock_vision",
   "name": "Roborock Vision",
+  "after_dependencies": [
+    "roborock"
+  ],
   "codeowners": [
     "@Avataar120"
   ],
@@ -9,14 +12,18 @@
     "camera",
     "frontend",
     "http",
-    "lovelace",
-    "roborock",
     "websocket_api"
   ],
   "documentation": "https://github.com/Avataar120/roborock-vision",
-  "integration_type": "service",
-  "iot_class": "local_push",
+  "integration_type": "hub",
+  "iot_class": "local_polling",
   "issue_tracker": "https://github.com/Avataar120/roborock-vision/issues",
-  "requirements": [],
-  "version": "0.1.0"
+  "loggers": [
+    "roborock"
+  ],
+  "requirements": [
+    "python-roborock>=7.12.0",
+    "vacuum-map-parser-roborock>=0.1.5"
+  ],
+  "version": "0.2.0"
 }

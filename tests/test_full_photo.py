@@ -2,14 +2,15 @@
 
 import gzip
 import random
+import struct
 
 import pytest
 from roborock.exceptions import RoborockException
 from roborock.roborock_message import RoborockMessage, RoborockMessageProtocol
 
-try:
-    from custom_components.roborock_vision.full_photo import create_decoder
-except (ImportError, AttributeError):
+from custom_components.roborock_vision.photos import create_decoder, read_photo
+
+if not hasattr(RoborockMessageProtocol, "MAP_RESPONSE_PART"):
     pytest.skip("python-roborock is too old: thumbnails", allow_module_level=True)
 
 CONTENT = bytes(random.Random(1).randbytes(5000))
@@ -53,3 +54,19 @@ def test_missing_part_and_damaged_photo():
     damaged.payload = damaged.payload[:24] + b"x" * (len(damaged.payload) - 24)
     with pytest.raises(RoborockException):
         create_decoder()(damaged)
+
+
+async def test_thumbnail_when_the_full_photo_fails():
+    asked = []
+
+    class Client:
+        async def read_blob(self, command, params, decoder):
+            asked.append(params)
+            if params["type"] == 0:
+                raise RoborockException("no")
+            image = b"\xff\xd8\xffthumbnail"
+            return struct.pack("<HHI", 3, 8, len(image)) + image
+
+    assert await read_photo(Client(), "abc") == b"\xff\xd8\xffthumbnail"
+    assert [params["type"] for params in asked] == [0, 1]
+    assert {params["img_id"] for params in asked} == {"abc"}

@@ -6,14 +6,14 @@ Un dashboard prêt à l'emploi pour les robots Roborock dans Home Assistant, ave
 
 Il fonctionne à côté de l'[intégration Roborock](https://www.home-assistant.io/integrations/roborock/) de Home Assistant et ne la remplace pas. Il ajoute :
 
-- un **dashboard** dans le menu latéral, construit à partir des entités de vos robots : carte, commandes, station, historique et entretien ;
+- un **dashboard** à ajouter en deux clics, construit à partir des entités de vos robots : carte, commandes, station, historique et entretien ;
 - une **carte** où il suffit de toucher une pièce pour la nettoyer, ou un objet ou un animal détecté pour voir sa photo ;
 - la **vidéo en direct**, avec des flèches pour piloter le robot et un bouton pour le renvoyer à sa base ;
 - les **modes de nettoyage de l'application Roborock**, dont *aspirer puis laver*.
 
 L'interface est disponible en français et en anglais.
 
-> Projet non officiel, sans lien avec Roborock. Il utilise des éléments internes de l'intégration de Home Assistant : une mise à jour peut casser certaines fonctions.
+> Projet non officiel, sans lien avec Roborock ni approuvé par Roborock.
 
 ## Prérequis
 
@@ -47,23 +47,33 @@ En attendant, ajoutez-le comme dépôt personnalisé : dans le menu de HACS, ouv
 
 ### Configuration
 
-Allez dans **Paramètres → Appareils et services → Ajouter une intégration → Roborock Vision**. Deux réglages sont demandés, modifiables ensuite avec **Configurer** :
+Allez dans **Paramètres → Appareils et services → Ajouter une intégration → Roborock Vision**.
 
-- **Schéma vidéo**, utile seulement pour la vidéo en direct. C'est le schéma dessiné dans l'application Roborock, écrit en chiffres. Par exemple, un « L » qui descend à gauche puis va à droite donne `14789`. Indiquez chaque point traversé par le trait.
+1. Saisissez l'**adresse e-mail** de votre compte Roborock. Roborock vous envoie un code.
+2. Saisissez le **code**. Roborock Vision a sa propre connexion à votre compte : l'intégration officielle et l'application restent connectées.
+3. Saisissez le **schéma vidéo**, utile seulement pour la vidéo en direct. C'est le schéma dessiné dans l'application Roborock, écrit en chiffres. Par exemple, un « L » qui descend à gauche puis va à droite donne `14789`. Indiquez chaque point traversé par le trait. Il se modifie ensuite avec **Configurer**.
 
-  ```
-  1 2 3
-  4 5 6
-  7 8 9
-  ```
+   ```
+   1 2 3
+   4 5 6
+   7 8 9
+   ```
 
-- **Afficher le dashboard dans le menu latéral**, activé par défaut, et le **Nom du dashboard** (« Roborock » par défaut).
+Ensuite, [ajoutez le dashboard](#dashboard).
+
+### Mise à jour depuis la version 0.1
+
+Home Assistant vous demande de vous connecter à votre compte Roborock. Votre schéma vidéo est conservé. Le dashboard n'est plus ajouté tout seul : ajoutez-le comme expliqué plus bas.
 
 Si vous utilisez déjà `pickeld/roborock-camera`, retirez-le d'abord : un seul des deux peut utiliser la caméra à la fois.
 
 ## Dashboard
 
-Le dashboard **Roborock** a une page par robot. Il suit vos robots et leurs entités tout seul, et n'est donc pas modifiable. Pour le changer, créez votre propre dashboard avec cette configuration, puis choisissez **Prendre le contrôle** :
+Allez dans **Paramètres → Tableaux de bord → Ajouter un tableau de bord** et choisissez **Roborock Vision**. Vous choisissez son nom, son icône et qui peut le voir.
+
+Il a une page par robot et suit vos robots et leurs entités tout seul. Pour changer une page, ouvrez le dashboard, choisissez **Modifier**, puis **Prendre le contrôle**.
+
+Si Roborock Vision n'est pas dans la liste, actualisez la page de votre navigateur. Vous pouvez aussi créer un tableau de bord vide et coller ceci dans son **éditeur de configuration** :
 
 ```yaml
 strategy:
@@ -88,8 +98,8 @@ entity: camera.mon_robot_camera
 
 Touchez un objet ou un animal sur la carte pour voir la photo prise par le robot. Il n'y a rien d'autre à installer, cette intégration s'occupe de tout :
 
-1. Elle lit les objets dans la carte que l'intégration Roborock de Home Assistant possède déjà : position, type, certitude et nom de la photo. Elle comprend aussi le format plus long des robots récents, dont l'intégration de Home Assistant ne trouve pas les photos.
-2. Quand vous touchez un objet, elle demande la grande photo au robot par la connexion Roborock existante. En cas d'échec, elle affiche la miniature.
+1. Elle demande sa carte au robot et y lit les objets : position, type, certitude et nom de la photo. Elle comprend aussi le format plus long des robots récents.
+2. Quand vous touchez un objet, elle demande la grande photo au robot par le cloud Roborock. En cas d'échec, elle affiche la miniature.
 3. La photo est envoyée à votre navigateur et gardée en mémoire seulement, jamais écrite sur le disque.
 
 Les objets sans photo n'affichent que leur type. Le robot vide sa liste d'objets à chaque nouveau nettoyage.
@@ -109,7 +119,7 @@ La vidéo va directement du robot à votre navigateur, ou passe par le relais de
 
 ## Automatisations
 
-L'action `roborock_vision.clean` lance un nettoyage avec le mode actuel, dans certaines pièces ou partout. Les numéros de pièces sont donnés par l'action `roborock.get_maps`.
+L'action `roborock_vision.clean` lance un nettoyage avec les réglages du robot, dans certaines pièces ou partout. Les numéros de pièces sont donnés par l'action `roborock.get_maps`.
 
 ```yaml
 action: roborock_vision.clean
@@ -118,21 +128,27 @@ data:
   rooms: [16, 17]
 ```
 
-Les robots capables de laver après avoir aspiré ont aussi deux sélecteurs : **Mode de nettoyage de l'application** et **Frottement**. Le robot n'indique ni le choix entre *aspirer et laver* et *aspirer puis laver*, ni le frottement : un changement fait dans l'application Roborock n'est pas vu ici.
+Les robots capables de laver après avoir aspiré ont aussi deux sélecteurs : **Mode de nettoyage de l'application** et **Frottement**.
+
+- Choisir un mode ne change que le mode. L'aspiration, le débit d'eau et le parcours restent ceux que le robot indique. Après SmartPlan ou un mode sans lavage, les derniers réglages indiqués sont repris. Si l'un d'eux est encore inconnu, rien n'est envoyé : choisissez le mode une fois dans l'application Roborock.
+- Le robot n'indique pas le frottement. Le sélecteur montre le dernier choix fait dans Home Assistant, et reste inconnu d'ici là.
+- Chaque pièce peut avoir ses propres réglages dans l'application Roborock. Le mode est alors affiché comme inconnu.
 
 ## Vie privée
 
 - Toute personne qui peut ouvrir la caméra dans votre Home Assistant peut voir la vidéo, sans saisir le schéma. Prévenez les personnes qui vivent avec vous.
 - L'intégration enregistre l'empreinte du schéma demandée par le robot, pas le schéma lui-même. Un schéma est court, son empreinte est donc facile à inverser : traitez vos sauvegardes Home Assistant comme des données sensibles.
 - Les photos d'objets sont gardées en mémoire seulement.
-- L'intégration ne contacte aucun autre serveur que ceux déjà utilisés par l'intégration Roborock de Home Assistant.
+- La connexion à votre compte Roborock est enregistrée dans Home Assistant, comme celle de l'intégration officielle. Votre adresse e-mail et le code ne sont envoyés qu'à Roborock.
+- L'intégration ne contacte que les serveurs de Roborock et vos robots.
 
 ## Dépannage
 
 - **Pas de caméra :** le robot n'annonce pas de vidéo en direct. Une caméra qui sert seulement à éviter les obstacles ne suffit pas.
 - **La vidéo ne démarre pas :** fermez-la d'abord dans l'application Roborock, un seul spectateur est possible à la fois. Certains modèles demandent d'appuyer sur un bouton du robot.
 - **Le schéma est refusé :** ouvrez **Configurer** sur l'intégration et saisissez-le à nouveau.
-- **Toujours bloqué :** activez le journal de débogage de l'intégration, réessayez, puis ouvrez un ticket avec le journal et les diagnostics. Ils ne contiennent ni le schéma, ni son empreinte, ni les identifiants du robot.
+- **Un nouveau robot n'apparaît pas :** rechargez l'intégration.
+- **Toujours bloqué :** activez le journal de débogage de l'intégration, réessayez, puis ouvrez un ticket avec le journal et les diagnostics. Ils ne contiennent ni le schéma, ni son empreinte, ni votre connexion, ni les identifiants du robot.
 
 ## Crédits
 

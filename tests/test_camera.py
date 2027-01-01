@@ -4,13 +4,16 @@ import asyncio
 
 import pytest
 from homeassistant.components.camera import WebRTCAnswer, WebRTCCandidate
-from homeassistant.config_entries import ConfigEntryState
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from roborock.roborock_typing import RoborockCommand
 from webrtc_models import RTCIceCandidateInit
 
-from .conftest import DIGEST, REFUSED
+from custom_components.roborock_vision.diagnostics import (
+    async_get_config_entry_diagnostics,
+)
+
+from .conftest import DIGEST, REFUSED, home_data
 
 OFFER = (
     "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n"
@@ -46,7 +49,7 @@ async def test_video(hass, setup):
     assert camera.is_streaming
     assert len(vacuum.channels("SEND_ICE_TO_ROBOT")) == 1
     assert not vacuum.channels("STOP_CAMERA_PREVIEW")
-    assert {channel for channel, _, _ in vacuum.log} == {"cloud"}
+    assert {c for c, name, _ in vacuum.log if name != "GET_STATUS"} == {"cloud"}
     camera.close_webrtc_session("s1")
     await hass.async_block_till_done()
     assert len(vacuum.channels("STOP_CAMERA_PREVIEW")) == 1
@@ -131,12 +134,14 @@ async def test_second_viewer_replaces_first(hass, setup):
     assert env.camera().is_streaming
 
 
-async def test_features_known_after_startup(hass, setup):
-    env = await setup(video=False)
+async def test_vacuum_back_after_startup(hass, setup, cloud):
+    cloud.home.return_value = home_data(online=False)
+    env = await setup()
     assert not hass.states.async_all("camera")
-    env.coordinator.properties_api.device_features.is_video_monitor_supported = True
+    report = await async_get_config_entry_diagnostics(hass, env.entry)
+    assert report["vacuums"][0]["answers"] is False
     for _ in range(2):
-        env.coordinator.async_update_listeners()
+        await env.coordinator.async_refresh()
         await hass.async_block_till_done()
     assert len(hass.states.async_all("camera")) == 1
 
@@ -151,19 +156,16 @@ async def test_renamed_entity(hass, setup):
     assert answers(await watch(env.camera())) == ["ANSWER"]
 
 
-async def test_unload_and_roborock_reload(hass, setup, roborock_entry, caplog):
+async def test_unload(hass, setup, cloud, caplog):
     env = await setup()
     await watch(env.camera())
     assert await hass.config_entries.async_unload(env.entry.entry_id)
     assert env.vacuum.channels("STOP_CAMERA_PREVIEW")
-    for callback in list(roborock_entry._on_unload):
-        callback()
-    await hass.async_block_till_done()
-    assert env.entry.state is ConfigEntryState.NOT_LOADED
+    cloud.session.close.assert_awaited_once()
+    assert not env.coordinator.client.is_local
     assert await hass.config_entries.async_setup(env.entry.entry_id)
-    roborock_entry._on_unload[-1]()
     await hass.async_block_till_done()
-    assert env.entry.state is ConfigEntryState.LOADED
+    assert answers(await watch(env.camera())) == ["ANSWER"]
     assert "Traceback" not in caplog.text
 
 

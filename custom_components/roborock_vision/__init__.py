@@ -2,29 +2,30 @@
 
 from pathlib import Path
 
+from aiohttp import ClientError
 from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
-from homeassistant.config_entries import ConfigEntry, ConfigEntryState
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
+from roborock.exceptions import RoborockException, RoborockInvalidCredentials
 
+from .account import Account, async_open_account, home_store
 from .const import (
-    CONF_DASHBOARD,
-    CONF_DASHBOARD_TITLE,
-    CONF_ROBOROCK_ENTRY_ID,
-    DEFAULT_DASHBOARD_TITLE,
+    CONF_CAMERA_PIN_HASH,
+    CONF_USER_DATA,
     DOMAIN,
     FRONTEND_FILE,
     PLATFORMS,
-    ROBOROCK_DOMAIN,
     STATIC_URL,
 )
-from .dashboard import async_add_dashboard, async_remove_dashboard
 from .services import async_register_services
 from .websocket import async_register_commands
+
+type VisionConfigEntry = ConfigEntry[Account]
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -43,62 +44,44 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     return True
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Set up the vacuums of an existing Roborock account."""
-    roborock_entry = hass.config_entries.async_get_entry(
-        entry.data[CONF_ROBOROCK_ENTRY_ID]
-    )
-    if (
-        roborock_entry is None
-        or roborock_entry.domain != ROBOROCK_DOMAIN
-        or roborock_entry.state is not ConfigEntryState.LOADED
-        or getattr(roborock_entry, "runtime_data", None) is None
-    ):
-        raise ConfigEntryNotReady("Roborock is not ready")
-
-    coordinators = entry.runtime_data = roborock_entry.runtime_data
-
-    # async_on_unload returns nothing, so this callback cannot be removed: it checks
-    # that it still belongs to the running setup.
-    def _reload_when_roborock_unloads() -> None:
-        if (
-            entry.state is ConfigEntryState.LOADED
-            and entry.runtime_data is coordinators
-            and not hass.is_stopping
-        ):
-            hass.config_entries.async_schedule_reload(entry.entry_id)
-
-    roborock_entry.async_on_unload(_reload_when_roborock_unloads)
-    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
+async def async_setup_entry(hass: HomeAssistant, entry: VisionConfigEntry) -> bool:
+    """Connect to the account and add its vacuums."""
+    if CONF_USER_DATA not in entry.data:
+        # Version 0.1 had no login of its own.
+        raise ConfigEntryAuthFailed("Log in to your Roborock account")
+    try:
+        account = await async_open_account(hass, entry)
+    except RoborockInvalidCredentials as err:
+        raise ConfigEntryAuthFailed("Log in to your Roborock account again") from err
+    except (RoborockException, ClientError, TimeoutError) as err:
+        raise ConfigEntryNotReady("The Roborock cloud does not answer") from err
+    entry.runtime_data = account
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    _update_dashboard(hass)
     return True
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Unload the platforms, and the dashboard with the last account."""
+async def async_unload_entry(hass: HomeAssistant, entry: VisionConfigEntry) -> bool:
+    """Unload the platforms, then close the connections."""
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
-        _update_dashboard(hass, without=entry)
+        await entry.runtime_data.async_close()
     return unloaded
 
 
-async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Show or hide the dashboard at once. The pattern is read when needed."""
-    _update_dashboard(hass)
+async def async_remove_entry(hass: HomeAssistant, entry: VisionConfigEntry) -> None:
+    """Forget the devices of the account."""
+    await home_store(hass, entry).async_remove()
 
 
-def _update_dashboard(hass: HomeAssistant, without: ConfigEntry | None = None) -> None:
-    """Show the dashboard while at least one account asks for it."""
-    active = (ConfigEntryState.LOADED, ConfigEntryState.SETUP_IN_PROGRESS)
-    titles = [
-        entry.options.get(CONF_DASHBOARD_TITLE, DEFAULT_DASHBOARD_TITLE)
-        for entry in hass.config_entries.async_entries(DOMAIN)
-        if entry is not without
-        and entry.state in active
-        and entry.options.get(CONF_DASHBOARD, True)
-    ]
-    if titles:
-        async_add_dashboard(hass, titles[0])
-    else:
-        async_remove_dashboard(hass)
+async def async_migrate_entry(hass: HomeAssistant, entry: VisionConfigEntry) -> bool:
+    """Keep the video pattern of version 0.1. The login is asked again."""
+    if entry.version == 1:
+        pattern = entry.options.get(CONF_CAMERA_PIN_HASH)
+        hass.config_entries.async_update_entry(
+            entry,
+            version=2,
+            unique_id=None,
+            data={},
+            options={CONF_CAMERA_PIN_HASH: pattern} if pattern else {},
+        )
+    return entry.version == 2

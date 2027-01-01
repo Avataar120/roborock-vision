@@ -6,76 +6,54 @@ from homeassistant.components.select import SelectEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.restore_state import RestoreEntity
+from homeassistant.helpers.restore_state import ExtraStoredData, RestoreEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import CONF_ROBOROCK_ENTRY_ID
-from .data import coordinators, modes_of
-from .modes import SCRUB, VAC_AND_MOP, VAC_THEN_MOP, CleaningModes, supports_sequence
+from .account import Account
+from .coordinator import VacuumCoordinator, async_when_known
+from .modes import SCRUB, SETTINGS, supports_sequence
+
+PARALLEL_UPDATES = 1
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    config_entry: ConfigEntry,
+    config_entry: ConfigEntry[Account],
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Add the selectors once a vacuum reports that it supports them."""
-    known: set[str] = set()
+    """Add the selectors of the vacuums that support them."""
 
     @callback
-    def async_add(coordinator: Any) -> None:
-        if not hasattr(coordinator, "properties_api"):
-            return
+    def add(vacuum: VacuumCoordinator) -> None:
+        if supports_sequence(vacuum.features):
+            async_add_entities([ModeSelect(vacuum), ScrubSelect(vacuum)])
 
-        @callback
-        def async_check() -> None:
-            if coordinator.duid in known or not supports_sequence(coordinator):
-                return
-            known.add(coordinator.duid)
-            modes = modes_of(hass, coordinator)
-            async_add_entities([ModeSelect(modes), ScrubSelect(modes)])
-
-        async_check()
-        if coordinator.duid not in known:
-            config_entry.async_on_unload(coordinator.async_add_listener(async_check))
-
-    for coordinator in coordinators(config_entry):
-        async_add(coordinator)
-    config_entry.async_on_unload(
-        async_dispatcher_connect(
-            hass,
-            f"roborock_coordinator_added_{config_entry.data[CONF_ROBOROCK_ENTRY_ID]}",
-            async_add,
-        )
-    )
+    async_when_known(config_entry, config_entry.runtime_data.vacuums, add)
 
 
-class _Select(CoordinatorEntity, SelectEntity, RestoreEntity):
+class _Select(CoordinatorEntity[VacuumCoordinator], SelectEntity, RestoreEntity):
     """Common parts of both selectors."""
 
     _attr_has_entity_name = True
 
-    def __init__(self, modes: CleaningModes) -> None:
+    def __init__(self, vacuum: VacuumCoordinator) -> None:
         """Initialize the selector."""
-        super().__init__(modes.coordinator)
-        self._modes = modes
-        self._attr_device_info = modes.coordinator.device_info
-        self._attr_unique_id = f"{modes.coordinator.duid}_{self._attr_translation_key}"
+        super().__init__(vacuum)
+        self._modes = vacuum.modes
+        self._attr_device_info = vacuum.device_info
+        self._attr_unique_id = f"{vacuum.duid}_{self._attr_translation_key}"
 
-    async def async_added_to_hass(self) -> None:
-        """Restore what the vacuum does not report."""
-        await super().async_added_to_hass()
-        if (last := await self.async_get_last_state()) is not None:
-            self._restore(last.state)
-        self._modes.listeners.add(self.async_write_ha_state)
-        self.async_on_remove(
-            lambda: self._modes.listeners.discard(self.async_write_ha_state)
-        )
 
-    def _restore(self, state: str) -> None:
-        raise NotImplementedError
+class _Levels(ExtraStoredData):
+    """Last levels reported by the vacuum, to keep them over a restart."""
+
+    def __init__(self, levels: dict[str, int]) -> None:
+        self._levels = levels
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return what to store."""
+        return dict(self._levels)
 
 
 class ModeSelect(_Select):
@@ -90,42 +68,43 @@ class ModeSelect(_Select):
 
     @property
     def current_option(self) -> str | None:
-        """Return the current mode."""
-        return self._modes.current
+        """Return the mode the vacuum reports."""
+        return self._modes.current(self.coordinator.data)
+
+    @property
+    def extra_restore_state_data(self) -> ExtraStoredData:
+        """Return the levels to store."""
+        return _Levels(self._modes.levels)
+
+    async def async_added_to_hass(self) -> None:
+        """Restore the levels that the vacuum has not reported yet."""
+        await super().async_added_to_hass()
+        if (stored := await self.async_get_last_extra_data()) is not None:
+            for setting, value in stored.as_dict().items():
+                if setting in SETTINGS and isinstance(value, int):
+                    self._modes.levels.setdefault(setting, value)
 
     async def async_select_option(self, option: str) -> None:
         """Send the mode to the vacuum, without starting it."""
-        await self._modes.async_apply(option)
-
-    def _restore(self, state: str) -> None:
-        if state in (VAC_AND_MOP, VAC_THEN_MOP):
-            self._modes.sequence = state
+        await self._modes.async_choose(option)
 
 
 class ScrubSelect(_Select):
-    """How hard the mop scrubs."""
+    """How hard the mop scrubs. Unknown until it is chosen here."""
 
     _attr_translation_key = "scrub_intensity"
     _attr_entity_category = EntityCategory.CONFIG
     _attr_options: ClassVar[list[str]] = list(SCRUB)
+    _attr_current_option: str | None = None
 
-    @property
-    def current_option(self) -> str:
-        """Return the last value chosen here: the vacuum does not report it."""
-        return self._modes.scrub
+    async def async_added_to_hass(self) -> None:
+        """Show the last choice again: the vacuum does not report it."""
+        await super().async_added_to_hass()
+        if (last := await self.async_get_last_state()) and last.state in SCRUB:
+            self._attr_current_option = last.state
 
     async def async_select_option(self, option: str) -> None:
-        """Keep the value and send it along with the current mode."""
-        previous, self._modes.scrub = self._modes.scrub, option
-        mode = self._modes.current
-        if mode not in (None, "vacuum", "smart_mode"):
-            try:
-                await self._modes.async_apply(mode)
-            except Exception:
-                self._modes.scrub = previous
-                raise
+        """Send the choice to the vacuum."""
+        await self._modes.async_choose_scrub(option)
+        self._attr_current_option = option
         self.async_write_ha_state()
-
-    def _restore(self, state: str) -> None:
-        if state in SCRUB:
-            self._modes.scrub = state

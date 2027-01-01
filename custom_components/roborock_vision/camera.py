@@ -4,7 +4,7 @@ Based on https://github.com/pickeld/roborock-camera (MIT License, Copyright (c)
 2026 pickeld).
 
 The browser talks WebRTC directly to the vacuum. Home Assistant forwards the
-offer, the answer and ICE candidates over the existing Roborock connection.
+offer, the answer and ICE candidates over our own Roborock connection.
 """
 
 import asyncio
@@ -23,22 +23,19 @@ from homeassistant.components.camera import (
     WebRTCClientConfiguration,
     WebRTCSendMessage,
 )
-from homeassistant.components.roborock.coordinator import RoborockDataUpdateCoordinator
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
-from roborock.exceptions import (
-    RoborockConnectionException,
-    RoborockException,
-    RoborockTimeout,
-)
+from roborock.exceptions import RoborockException
 from roborock.roborock_typing import RoborockCommand
 from webrtc_models import RTCConfiguration, RTCIceCandidateInit, RTCIceServer
 
-from .const import CONF_CAMERA_PIN_HASH, CONF_ROBOROCK_ENTRY_ID, DOMAIN
+from .account import Account
+from .client import CLOUD, LOCAL, VacuumUnreachable, unwrap
+from .const import CONF_CAMERA_PIN_HASH, DOMAIN
+from .coordinator import VacuumCoordinator, async_when_known
 from .util import json_b64, sdp_offer_payload, shrink_offer
 
 _LOGGER = logging.getLogger(__name__)
@@ -50,6 +47,7 @@ _SDP_POLL_DELAY = 0.1
 _ICE_TIMEOUT = 30
 _ICE_POLL_DELAY = 0.25
 _CLOUD_TIMEOUT = 5
+_LOCAL_TIMEOUT = 10
 _CLOUD_PENALTY = 120
 _RESTART_DELAY = 3
 # Commands that carry the pattern: a refusal must never be sent again.
@@ -74,33 +72,6 @@ class _Unreachable(HomeAssistantError):
     """The vacuum did not answer, as opposed to refusing a command."""
 
 
-def _is_unreachable(err: Exception) -> bool:
-    """Return whether a command failed on the way instead of being refused."""
-    if isinstance(err, TimeoutError | RoborockTimeout | RoborockConnectionException):
-        return True
-    if type(err).__name__ == "MqttSessionException":
-        return True
-    text = str(err).lower()
-    return any(
-        part in text
-        for part in (
-            "timed out",
-            "not connected",
-            "no available connection",
-            "failed to connect",
-            "failed to publish",
-            "failed to send",
-        )
-    )
-
-
-def _first(response: Any) -> Any:
-    """Return a single RPC result, unwrapping a one-item list."""
-    if isinstance(response, list) and len(response) == 1:
-        return response[0]
-    return response
-
-
 def _decode_json(payload: str) -> Any:
     """Decode a base64 JSON signaling payload from the robot."""
     return json.loads(b64decode(payload))
@@ -115,12 +86,12 @@ def _is_ice_url(url: str) -> bool:
     return url.startswith(("turn:", "turns:", "stun:", "stuns:"))
 
 
-def _supports_live_video(coordinator: RoborockDataUpdateCoordinator) -> bool:
+def _supports_live_video(vacuum: VacuumCoordinator) -> bool:
     """Return whether this vacuum reports a remote live-view camera."""
-    features = coordinator.properties_api.device_features
     return (
-        getattr(features, "is_video_monitor_supported", None) is True
-        or getattr(features, "is_two_key_real_time_video_supported", None) is True
+        getattr(vacuum.features, "is_video_monitor_supported", None) is True
+        or getattr(vacuum.features, "is_two_key_real_time_video_supported", None)
+        is True
     )
 
 
@@ -138,46 +109,20 @@ class _CameraSession:
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    config_entry: ConfigEntry,
+    config_entry: ConfigEntry[Account],
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up a camera for each vacuum that supports live video."""
-    coordinators = config_entry.runtime_data
-    known: set[str] = set()
 
     @callback
-    def async_add_coordinator_entities(
-        coordinator: RoborockDataUpdateCoordinator,
-    ) -> None:
-        """Add a camera, now or as soon as the vacuum reports live video support."""
-        if not isinstance(coordinator, RoborockDataUpdateCoordinator):
-            return
+    def add(vacuum: VacuumCoordinator) -> None:
+        if _supports_live_video(vacuum):
+            async_add_entities([RoborockLiveCamera(vacuum, config_entry)])
 
-        @callback
-        def async_check() -> None:
-            if coordinator.duid in known or not _supports_live_video(coordinator):
-                return
-            known.add(coordinator.duid)
-            async_add_entities([RoborockLiveCamera(coordinator, config_entry)])
-
-        async_check()
-        if coordinator.duid not in known:
-            config_entry.async_on_unload(coordinator.async_add_listener(async_check))
-
-    for coordinator in getattr(coordinators, "v1", []):
-        async_add_coordinator_entities(coordinator)
-
-    roborock_entry_id = config_entry.data[CONF_ROBOROCK_ENTRY_ID]
-    config_entry.async_on_unload(
-        async_dispatcher_connect(
-            hass,
-            f"roborock_coordinator_added_{roborock_entry_id}",
-            async_add_coordinator_entities,
-        )
-    )
+    async_when_known(config_entry, config_entry.runtime_data.vacuums, add)
 
 
-class RoborockLiveCamera(CoordinatorEntity[RoborockDataUpdateCoordinator], Camera):
+class RoborockLiveCamera(CoordinatorEntity[VacuumCoordinator], Camera):
     """WebRTC camera for a Roborock vacuum."""
 
     _attr_has_entity_name = True
@@ -186,8 +131,8 @@ class RoborockLiveCamera(CoordinatorEntity[RoborockDataUpdateCoordinator], Camer
 
     def __init__(
         self,
-        coordinator: RoborockDataUpdateCoordinator,
-        camera_entry: ConfigEntry,
+        coordinator: VacuumCoordinator,
+        camera_entry: ConfigEntry[Account],
     ) -> None:
         """Initialize the camera."""
         CoordinatorEntity.__init__(self, coordinator)
@@ -437,7 +382,7 @@ class RoborockLiveCamera(CoordinatorEntity[RoborockDataUpdateCoordinator], Camer
 
     async def _start_drive(self) -> None:
         """Enter the remote control mode and wait until the vacuum is ready."""
-        status = _first(await self._send_drive(RoborockCommand.GET_STATUS, []))
+        status = unwrap(await self._send_drive(RoborockCommand.GET_STATUS, []))
         if isinstance(status, dict) and status.get("in_cleaning"):
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="drive_while_cleaning"
@@ -449,7 +394,7 @@ class RoborockLiveCamera(CoordinatorEntity[RoborockDataUpdateCoordinator], Camer
         state = None
         while time.monotonic() < deadline:
             try:
-                status = _first(await self._send_drive(RoborockCommand.GET_STATUS, []))
+                status = unwrap(await self._send_drive(RoborockCommand.GET_STATUS, []))
             except HomeAssistantError:
                 status = None
             state = status.get("state") if isinstance(status, dict) else None
@@ -460,12 +405,15 @@ class RoborockLiveCamera(CoordinatorEntity[RoborockDataUpdateCoordinator], Camer
 
     async def _send_drive(self, command: RoborockCommand, params: list[Any]) -> Any:
         """Send a driving command on the fastest channel, never twice."""
+        client = self.coordinator.client
         try:
-            result = await asyncio.wait_for(
-                self.coordinator.properties_api.command.send(command, params=params),
-                _MOVE_TIMEOUT,
+            result = await client.send(
+                command,
+                params,
+                order=(LOCAL if client.is_local else CLOUD,),
+                timeout=_MOVE_TIMEOUT,
             )
-        except (RoborockException, TimeoutError) as err:
+        except RoborockException as err:
             _LOGGER.warning("%s failed: %s", command.name, err or type(err).__name__)
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
@@ -544,43 +492,44 @@ class RoborockLiveCamera(CoordinatorEntity[RoborockDataUpdateCoordinator], Camer
         on ``retry``, so the cloud channel is tried first. If that channel is
         down, the local session is used instead of failing the stream.
         """
-        api = self.coordinator.properties_api
-        senders: list[tuple[bool, Any]] = [(False, api.command.send)]
-        if (cloud := getattr(api, "_mqtt_rpc_channel", None)) is not None:
-            position = 1 if time.monotonic() < self._cloud_bad_until else 0
-            senders.insert(position, (True, cloud.send_command))
+        client = self.coordinator.client
+        ways = [CLOUD]
+        if client.is_local:
+            ways.insert(0 if time.monotonic() < self._cloud_bad_until else 1, LOCAL)
         name = command.name if isinstance(command, RoborockCommand) else command
         last_error: Exception | None = None
-        for is_cloud, sender in senders:
-            channel = "cloud" if is_cloud else "local"
+        for way in ways:
             begin = time.monotonic()
             try:
-                result = await asyncio.wait_for(
-                    sender(command, params=params), _CLOUD_TIMEOUT if is_cloud else None
+                result = await client.send(
+                    command,
+                    params,
+                    order=(way,),
+                    timeout=_CLOUD_TIMEOUT if way == CLOUD else _LOCAL_TIMEOUT,
                 )
-            except (RoborockException, TimeoutError) as err:
+            except RoborockException as err:
                 last_error = err
-                unreachable = _is_unreachable(err)
+                unreachable = isinstance(err, VacuumUnreachable)
                 _LOGGER.debug(
                     "%s failed (%s, %.1fs): %s",
                     name,
-                    channel,
+                    way,
                     time.monotonic() - begin,
-                    type(err).__name__ if unreachable else err,
+                    err,
                 )
-                if is_cloud and unreachable:
+                if way == CLOUD and unreachable:
                     self._cloud_bad_until = time.monotonic() + _CLOUD_PENALTY
                 if not unreachable and command in _PATTERN_COMMANDS:
                     break
             else:
-                if is_cloud:
+                if way == CLOUD:
                     self._cloud_bad_until = 0.0
                 _LOGGER.debug(
-                    "%s answered (%s, %.1fs)", name, channel, time.monotonic() - begin
+                    "%s answered (%s, %.1fs)", name, way, time.monotonic() - begin
                 )
                 return result
         assert last_error is not None
-        unreachable = _is_unreachable(last_error)
+        unreachable = isinstance(last_error, VacuumUnreachable)
         refused = not unreachable and command is RoborockCommand.CHECK_HOMESEC_PASSWORD
         raise (_Unreachable if unreachable else HomeAssistantError)(
             translation_domain=DOMAIN,
@@ -592,7 +541,7 @@ class RoborockLiveCamera(CoordinatorEntity[RoborockDataUpdateCoordinator], Camer
         """Cache ephemeral TURN credentials advertised by the vacuum."""
         for attempt in range(attempts):
             try:
-                payload = _first(await self._send(RoborockCommand.GET_TURN_SERVER))
+                payload = unwrap(await self._send(RoborockCommand.GET_TURN_SERVER))
             except HomeAssistantError:
                 _LOGGER.debug("Vacuum did not provide TURN credentials", exc_info=True)
                 return
@@ -620,7 +569,7 @@ class RoborockLiveCamera(CoordinatorEntity[RoborockDataUpdateCoordinator], Camer
         while time.monotonic() < deadline:
             self._raise_if_inactive(session_id, session)
             try:
-                payload = _first(await self._send(RoborockCommand.GET_DEVICE_SDP))
+                payload = unwrap(await self._send(RoborockCommand.GET_DEVICE_SDP))
             except _Unreachable:
                 payload = None
             self._raise_if_inactive(session_id, session)
@@ -669,7 +618,7 @@ class RoborockLiveCamera(CoordinatorEntity[RoborockDataUpdateCoordinator], Camer
                 if session.closed or self._sessions.get(session_id) is not session:
                     return
                 try:
-                    payload = _first(await self._send(RoborockCommand.GET_DEVICE_ICE))
+                    payload = unwrap(await self._send(RoborockCommand.GET_DEVICE_ICE))
                 except _Unreachable:
                     payload = None
                 encoded_candidates = (

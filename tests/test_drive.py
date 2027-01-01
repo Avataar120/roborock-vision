@@ -4,7 +4,7 @@ import pytest
 from homeassistant.exceptions import HomeAssistantError
 from roborock.roborock_typing import RoborockCommand
 
-from .conftest import TIMEOUT
+from .conftest import NO_ANSWER
 from .test_camera import watch
 
 
@@ -64,7 +64,7 @@ async def test_read_only_user_cannot_drive(
 async def test_not_during_a_cleaning(setup):
     env = await setup()
     await watch(env.camera())
-    env.vacuum.replies[RoborockCommand.GET_STATUS] = [{"state": 18, "in_cleaning": 3}]
+    env.vacuum.status.update(state=18, in_cleaning=3)
     with pytest.raises(HomeAssistantError) as error:
         await env.camera().async_drive(0.2, 0)
     assert error.value.translation_key == "drive_while_cleaning"
@@ -74,7 +74,7 @@ async def test_not_during_a_cleaning(setup):
 async def test_starts_over_after_a_failure(setup):
     env = await setup()
     await watch(env.camera())
-    env.vacuum.replies[RoborockCommand.APP_RC_MOVE] = TIMEOUT
+    env.vacuum.replies[RoborockCommand.APP_RC_MOVE] = NO_ANSWER
     with pytest.raises(HomeAssistantError):
         await env.camera().async_drive(0.2, 0)
     del env.vacuum.replies[RoborockCommand.APP_RC_MOVE]

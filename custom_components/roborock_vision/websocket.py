@@ -23,13 +23,14 @@ from roborock.exceptions import RoborockException
 from vacuum_map_parser_base.map_data import Point
 
 from .const import DOMAIN, ROBOROCK_DOMAIN
-from .data import all_coordinators, entities_of, find_coordinator
+from .coordinator import VacuumCoordinator, VacuumMap
+from .data import all_vacuums, entities_of, find_vacuum
 from .obstacles import read_obstacles
 from .photos import read_photo
 
 _LOGGER = logging.getLogger(__name__)
 _MAX_PHOTOS = 60
-_PHOTO_TIMEOUT = 40
+_PHOTO_TIMEOUT = 60
 
 # Speed in m/s and rotation in rad/s, where a positive rotation turns left.
 DIRECTIONS = {"forward": (0.2, 0.0), "left": (0.0, 0.8), "right": (0.0, -0.8)}
@@ -104,7 +105,7 @@ def ws_vacuums(
     entity_registry = er.async_get(hass)
     device_registry = dr.async_get(hass)
     vacuums = []
-    for coordinator in all_coordinators(hass):
+    for coordinator in all_vacuums(hass):
         entities = entities_of(hass, coordinator)
         vacuum = entities.get("vacuum")
         if vacuum and connection.user.permissions.check_entity(vacuum, POLICY_READ):
@@ -119,17 +120,31 @@ def ws_vacuums(
     connection.send_result(msg["id"], {"vacuums": vacuums})
 
 
-def _current_map(coordinator: Any) -> tuple[int, Any, Any]:
-    """Return the number, the description and the content of the current map."""
-    home = getattr(coordinator.properties_api, "home", None)
-    flag = getattr(coordinator.properties_api.status, "current_map", None)
-    infos = (home and home.home_map_info) or {}
-    contents = (home and home.home_map_content) or {}
-    if flag not in contents and len(contents) == 1:
-        flag = next(iter(contents))
-    if flag not in contents or getattr(contents[flag], "map_data", None) is None:
-        raise _error("map_not_ready")
-    return flag, infos.get(flag), contents[flag]
+async def _current_map(vacuum: VacuumCoordinator) -> VacuumMap:
+    """Return the current map, or an error that can be shown."""
+    try:
+        return await vacuum.async_read_map()
+    except RoborockException as err:
+        _LOGGER.debug("Map unavailable: %s", type(err).__name__)
+        raise _error("map_not_ready") from err
+
+
+def _map_image(hass: HomeAssistant, vacuum: VacuumCoordinator, name: str) -> str | None:
+    """Return the image entity of a map, or the only one if the name is unknown."""
+    registry = er.async_get(hass)
+    prefix = f"{vacuum.duid_slug}_map_"
+    if found := registry.async_get_entity_id(
+        "image", ROBOROCK_DOMAIN, f"{prefix}{name}"
+    ):
+        return found
+    images = [
+        entry.entity_id
+        for entry in registry.entities.values()
+        if entry.platform == ROBOROCK_DOMAIN
+        and entry.domain == "image"
+        and entry.unique_id.startswith(prefix)
+    ]
+    return images[0] if len(images) == 1 else None
 
 
 @websocket_api.websocket_command(
@@ -143,15 +158,13 @@ async def ws_map(
     hass: HomeAssistant, connection: _Connection, msg: dict[str, Any]
 ) -> dict[str, Any]:
     """Return the rooms and objects of the current map, placed in % of its image."""
-    coordinator = find_coordinator(hass, msg["entity_id"])
-    flag, info, content = _current_map(coordinator)
-    name = getattr(info, "name", None) or f"Map {flag}"
-    image = er.async_get(hass).async_get_entity_id(
-        "image", ROBOROCK_DOMAIN, f"{coordinator.duid_slug}_map_{name}"
-    )
-    if image is None or content.map_data.image is None:
+    vacuum = find_vacuum(hass, msg["entity_id"])
+    current = await _current_map(vacuum)
+    data = current.parsed.map_data
+    image = _map_image(hass, vacuum, current.name)
+    if image is None or data.image is None:
         raise _error("map_not_ready")
-    size = content.map_data.image.dimensions
+    size = data.image.dimensions
     width, height = int(size.width * size.scale), int(size.height * size.scale)
     if size.rotation % 180:
         width, height = height, width
@@ -163,18 +176,17 @@ async def ws_map(
             "top": round(100 * point.y / height, 2),
         }
 
-    names = {room.segment_id: room.name for room in getattr(info, "rooms", None) or ()}
     rooms = [
         {
             "id": number,
-            "name": names.get(number) or str(number),
+            "name": current.rooms.get(number) or str(number),
             **place((room.x0 + room.x1) / 2, (room.y0 + room.y1) / 2),
         }
-        for number, room in (content.map_data.rooms or {}).items()
+        for number, room in (data.rooms or {}).items()
     ]
     objects = [
         {**item, **place(item.pop("x"), item.pop("y"))}
-        for item in read_obstacles(content.raw_api_response or b"")
+        for item in read_obstacles(current.raw)
     ]
     return {"image": image, "rooms": rooms, "objects": objects}
 
@@ -191,23 +203,18 @@ async def ws_photo(
     hass: HomeAssistant, connection: _Connection, msg: dict[str, Any]
 ) -> dict[str, str]:
     """Return the photo of an object that is on the current map."""
-    coordinator = find_coordinator(hass, msg["entity_id"])
-    _, _, content = _current_map(coordinator)
+    vacuum = find_vacuum(hass, msg["entity_id"])
+    current = await _current_map(vacuum)
     name = msg["photo"]
-    if name not in {
-        item["photo"] for item in read_obstacles(content.raw_api_response or b"")
-    }:
+    if name not in {item["photo"] for item in read_obstacles(current.raw)}:
         raise _error("object_gone")
-    trait = getattr(coordinator.properties_api, "obstacle_photos", None)
-    if trait is None:
-        raise _error("photo_unavailable")
-    photos, key = hass.data[_PHOTOS], (coordinator.duid, name)
+    photos, key = hass.data[_PHOTOS], (vacuum.duid, name)
     # One request at a time to the vacuum.
     async with photos.lock:
         if key not in photos.known:
             try:
                 async with asyncio.timeout(_PHOTO_TIMEOUT):
-                    image = await read_photo(trait, name)
+                    image = await read_photo(vacuum.client, name)
             except (RoborockException, TimeoutError) as err:
                 _LOGGER.debug("Photo unavailable: %s", type(err).__name__)
                 raise _error("photo_unavailable") from err

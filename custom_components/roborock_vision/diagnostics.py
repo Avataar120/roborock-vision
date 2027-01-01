@@ -1,43 +1,44 @@
-"""Diagnostics for Roborock Vision, without the pattern or any identifier."""
+"""Diagnostics for Roborock Vision, without the pattern, login or any identifier."""
 
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
+from .account import Account
 from .const import CONF_CAMERA_PIN_HASH
-
-
-def _read(info: Any, key: str) -> Any:
-    """Read device info, a plain dict before Home Assistant 2026.12."""
-    value = info.get(key) if type(info) is dict else getattr(info, key, None)
-    return value if isinstance(value, str) else None
-
+from .modes import SETTINGS
 
 _FEATURES = (
     "is_video_monitor_supported",
     "is_two_key_real_time_video_supported",
     "is_remote_supported",
     "is_support_remote_control_in_call",
+    "is_clean_then_mop_mode_supported",
+    "is_pure_clean_mop_supported",
+    "is_smart_clean_mode_set_supported",
 )
+_STATUS = (*SETTINGS, "seq_type", "repeat", "state", "in_cleaning")
 
 
 async def async_get_config_entry_diagnostics(
-    hass: HomeAssistant, entry: ConfigEntry
+    hass: HomeAssistant, entry: ConfigEntry[Account]
 ) -> dict[str, Any]:
-    """Return what is needed to tell why a vacuum shows no video."""
-    vacuums = []
-    for coordinator in getattr(entry.runtime_data, "v1", []):
-        info = coordinator.device_info
-        features = coordinator.properties_api.device_features
-        vacuums.append(
-            {
-                "model": _read(info, "model_id") or _read(info, "model"),
-                "firmware": _read(info, "sw_version"),
-                "features": {name: getattr(features, name, None) for name in _FEATURES},
-            }
-        )
+    """Return what is needed to tell why something is missing."""
+    account = getattr(entry, "runtime_data", None)
     return {
         "pattern_set": bool(entry.options.get(CONF_CAMERA_PIN_HASH)),
-        "vacuums": vacuums,
+        "vacuums": [
+            {
+                "model": vacuum.model,
+                "firmware": vacuum.firmware,
+                "answers": vacuum.data is not None and vacuum.last_update_success,
+                "local_connection": vacuum.client.is_local,
+                "features": {
+                    name: getattr(vacuum.features, name, None) for name in _FEATURES
+                },
+                "status": {name: (vacuum.data or {}).get(name) for name in _STATUS},
+            }
+            for vacuum in (account.vacuums if account else [])
+        ],
     }

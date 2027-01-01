@@ -1,31 +1,110 @@
-"""Fixtures: a simulated vacuum behind the real Roborock coordinator class."""
+"""Fixtures: a simulated vacuum behind the real account, client and coordinator."""
 
 import asyncio
 import json
-import logging
 from base64 import b64encode
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from homeassistant.components.camera.const import DATA_COMPONENT
-from homeassistant.components.roborock.coordinator import RoborockDataUpdateCoordinator
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     MockModule,
     mock_integration,
 )
+from roborock.data import HomeData
 from roborock.exceptions import RoborockException
 from roborock.roborock_typing import RoborockCommand
 
+from custom_components.roborock_vision import account as account_module
 from custom_components.roborock_vision import camera as camera_module
+from custom_components.roborock_vision.client import VacuumClient, VacuumRefused
+from custom_components.roborock_vision.coordinator import VacuumCoordinator
 
-TIMEOUT = RoborockException("Command timed out after 10s")
-REFUSED = RoborockException({"code": -10000, "message": "password error"})
+NO_ANSWER = TimeoutError()
+REFUSED = VacuumRefused("password error")
 DIGEST = "secret-digest"
+DUID = "secret-duid"
+SLUG = "secret_duid"
+EMAIL = "someone@example.com"
+SEQUENCE = "app_set_clean_sequence_type"
+
+USER = {
+    "uid": 1,
+    "token": "secret-token",
+    "rruid": "secret-rruid",
+    "region": "eu",
+    "countrycode": "33",
+    "country": "FR",
+    "nickname": "someone",
+    "rriot": {
+        "u": "secret-u",
+        "s": "secret-s",
+        "h": "secret-h",
+        "k": "secret-k",
+        "r": {
+            "r": "EU",
+            "a": "https://api.example.com",
+            "m": "ssl://mqtt.example.com:8883",
+            "l": "https://wood.example.com",
+        },
+    },
+}
+LOGIN = {
+    "username": EMAIL,
+    "base_url": "https://euiot.roborock.com",
+    "user_data": USER,
+}
+
+
+def home_data(online: bool = True) -> HomeData:
+    """Return an account with a vacuum, and two devices that must be left out."""
+
+    def device(duid, product, version):
+        return {
+            "duid": duid,
+            "name": "Robot",
+            "localKey": "0123456789abcdef",
+            "productId": product,
+            "fv": "1.2.3",
+            "pv": version,
+            "online": online,
+            "activeTime": 0,
+            "timeZoneId": "Europe/Paris",
+        }
+
+    def product(number, model, category):
+        return {
+            "id": number,
+            "name": model,
+            "model": model,
+            "category": category,
+            "capability": 0,
+            "schema": [],
+        }
+
+    return HomeData.from_dict(
+        {
+            "id": 1,
+            "name": "Home",
+            "products": [
+                product("p1", "roborock.vacuum.test", "robot.vacuum.cleaner"),
+                product("p2", "roborock.vacuum.sc01", "robot.vacuum.cleaner"),
+                product("p3", "roborock.wm.test", "roborock.wm"),
+            ],
+            "devices": [
+                device(DUID, "p1", "1.0"),
+                device("q7", "p2", "B01"),
+                device("washer", "p3", "A01"),
+            ],
+            "receivedDevices": [],
+            "rooms": [{"id": 900, "name": "Kitchen"}],
+        }
+    )
 
 
 def encoded(value) -> str:
@@ -34,7 +113,7 @@ def encoded(value) -> str:
 
 
 class FakeVacuum:
-    """Answers commands and remembers them."""
+    """Answers commands, remembers them, and applies the ones that change a mode."""
 
     def __init__(self) -> None:
         self.log = []
@@ -42,6 +121,16 @@ class FakeVacuum:
         self.cloud_works = True
         self.cloud_hangs = False
         self._sdp_polls = 0
+        self.status = {
+            "state": 8,
+            "in_cleaning": 0,
+            "fan_power": 104,
+            "water_box_mode": 230,
+            "mop_mode": 300,
+            "seq_type": 0,
+            "repeat": 2,
+            "map_status": 0,
+        }
 
     def channels(self, name: str) -> list[str]:
         """Return the channels a command was sent on."""
@@ -53,11 +142,11 @@ class FakeVacuum:
 
     async def handle(self, channel, command, params):
         """Answer one command."""
-        self.log.append((channel, command.name, params))
+        self.log.append((channel, getattr(command, "name", command), params))
         if channel == "cloud" and self.cloud_hangs:
             await asyncio.sleep(99)
         if channel == "cloud" and not self.cloud_works:
-            raise TIMEOUT
+            raise NO_ANSWER
         reply = self.replies.get(command)
         if callable(reply):
             reply = reply()
@@ -65,6 +154,12 @@ class FakeVacuum:
             raise reply
         if reply is not None:
             return reply
+        if command == SEQUENCE:
+            self.status.update(params, seq_type=params["type"])
+        if command is RoborockCommand.SET_CLEAN_MOTOR_MODE:
+            self.status.update(params[0])
+        if command is RoborockCommand.APP_RC_START:
+            self.status["state"] = 7
         if command is RoborockCommand.GET_DEVICE_SDP:
             self._sdp_polls += 1
             if self._sdp_polls < 3:
@@ -76,61 +171,38 @@ class FakeVacuum:
         if command is RoborockCommand.GET_TURN_SERVER:
             return [{"url": "turn:example:1", "user": "u", "pwd": "p"}]
         if command is RoborockCommand.GET_STATUS:
-            driving = self.channels("APP_RC_START")
-            return [{"state": 7 if driving else 8, "in_cleaning": 0}]
+            # The vacuum does not report the scrub intensity.
+            return [{k: v for k, v in self.status.items() if k != "mop_power"}]
+        if command is RoborockCommand.GET_ROOM_MAPPING:
+            return [[2, "900", 1], [7, "901", 1]]
+        if command is RoborockCommand.GET_MULTI_MAPS_LIST:
+            return [{"map_info": [{"mapFlag": 0, "name": "Home"}]}]
         return ["ok"]
 
 
-class FakeCoordinator(RoborockDataUpdateCoordinator):
-    """The real class, so that isinstance checks are tested, without a device."""
+class FakeClient(VacuumClient):
+    """The real client, with the simulated vacuum instead of the two connections."""
 
-    duid = "secret-duid"
-    duid_slug = "secret_duid"
-
-    def __init__(self, hass, vacuum: FakeVacuum, video: bool, sequence: bool) -> None:
-        DataUpdateCoordinator.__init__(
-            self, hass, logging.getLogger(__name__), name="fake", config_entry=None
+    def __init__(self, vacuum: FakeVacuum) -> None:
+        cloud = SimpleNamespace(
+            health_manager=SimpleNamespace(
+                on_success=AsyncMock(), on_timeout=AsyncMock()
+            )
         )
-        self.refreshes = 0
-        self.device_info = {
-            "identifiers": {("roborock", self.duid)},
-            "name": "Robot",
-            "model": "roborock.vacuum.test",
-            "sw_version": "1.2.3",
-        }
-        self.properties_api = SimpleNamespace(
-            device_features=SimpleNamespace(
-                is_video_monitor_supported=video,
-                is_clean_then_mop_mode_supported=sequence,
-                is_pure_clean_mop_supported=True,
-                is_smart_clean_mode_set_supported=True,
-                is_water_slide_mode_supported=True,
-            ),
-            status=SimpleNamespace(
-                fan_power=108,
-                water_box_mode=230,
-                mop_mode=300,
-                current_map=0,
-                current_cleaning_mode_name="vac_and_mop",
-            ),
-            home=SimpleNamespace(home_map_info=None, home_map_content=None),
-            obstacle_photos=None,
-            command=SimpleNamespace(
-                send=lambda command, params=None: vacuum.handle(
-                    "local", command, params
-                )
-            ),
-            _mqtt_rpc_channel=SimpleNamespace(
-                send_command=lambda command, params=None: vacuum.handle(
-                    "cloud", command, params
-                )
-            ),
-        )
+        super().__init__(cloud, None, None)
+        self._vacuum = vacuum
+        self.raw_map = None
 
-    async def async_refresh(self) -> None:
-        """Count the refreshes instead of asking a vacuum."""
-        self.refreshes += 1
-        self.async_update_listeners()
+    async def async_connect_local(self) -> None:
+        self._local = SimpleNamespace(is_connected=True, close=lambda: None)
+
+    async def _exchange(self, way, command, params, decoder):
+        return await self._vacuum.handle(way, command, params)
+
+    async def read_map(self) -> bytes:
+        if self.raw_map is None:
+            raise RoborockException("no map")
+        return self.raw_map
 
 
 @pytest.fixture(autouse=True)
@@ -149,41 +221,72 @@ def _short_delays(monkeypatch):
 
 @pytest.fixture
 def roborock_entry(hass):
-    """Return a loaded entry of the built-in integration, without devices."""
+    """Return a loaded entry of the built-in integration, without runtime data."""
     mock_integration(hass, MockModule("roborock"))
     entry = MockConfigEntry(domain="roborock", entry_id="account")
     entry.add_to_hass(hass)
     entry.mock_state(hass, ConfigEntryState.LOADED)
-    entry.runtime_data = SimpleNamespace(v1=[])
     return entry
 
 
 @pytest.fixture
-async def setup(hass, roborock_entry):
+def cloud(monkeypatch):
+    """Replace the Roborock cloud."""
+    fake = SimpleNamespace(
+        home=AsyncMock(return_value=home_data()),
+        session=SimpleNamespace(close=AsyncMock()),
+        params=None,
+        vacuum=FakeVacuum(),
+    )
+
+    async def create_session(params):
+        fake.params = params
+        return fake.session
+
+    monkeypatch.setattr(
+        account_module,
+        "RoborockApiClient",
+        lambda *args, **kwargs: SimpleNamespace(get_home_data_v3=fake.home),
+    )
+    monkeypatch.setattr(account_module, "create_lazy_mqtt_session", create_session)
+    monkeypatch.setattr(
+        account_module, "VacuumClient", lambda *args: FakeClient(fake.vacuum)
+    )
+    return fake
+
+
+@pytest.fixture
+async def setup(hass, roborock_entry, cloud, monkeypatch):
     """Set up the integration with one simulated vacuum."""
 
-    async def _setup(video: bool = True, sequence: bool = True, **options):
-        vacuum = FakeVacuum()
-        coordinator = FakeCoordinator(hass, vacuum, video, sequence)
-        roborock_entry.runtime_data = SimpleNamespace(v1=[coordinator])
+    async def _setup(video: bool = True, sequence: bool = True, **status):
+        cloud.vacuum.status.update(status)
+        features = SimpleNamespace(
+            is_video_monitor_supported=video,
+            is_clean_then_mop_mode_supported=sequence,
+            is_pure_clean_mop_supported=True,
+            is_smart_clean_mode_set_supported=True,
+        )
+        monkeypatch.setattr(
+            VacuumCoordinator, "_read_features", AsyncMock(return_value=features)
+        )
         entry = MockConfigEntry(
             domain="roborock_vision",
-            data={"roborock_entry_id": "account"},
-            options={"camera_pin_hash": DIGEST, **options},
+            version=2,
+            unique_id=USER["rruid"],
+            data=LOGIN,
+            options={"camera_pin_hash": DIGEST},
         )
         entry.add_to_hass(hass)
         device = dr.async_get(hass).async_get_or_create(
-            config_entry_id="account",
-            identifiers={("roborock", coordinator.duid)},
-            name="Robot",
+            config_entry_id="account", identifiers={("roborock", DUID)}, name="Robot"
         )
         registry = er.async_get(hass)
-        slug = coordinator.duid_slug
         for domain, unique_id, key in (
-            ("vacuum", slug, "roborock"),
-            ("sensor", f"battery_{slug}", None),
-            ("select", f"cleaning_mode_{slug}", "cleaning_mode"),
-            ("image", f"{slug}_map_Home", None),
+            ("vacuum", SLUG, "roborock"),
+            ("sensor", f"battery_{SLUG}", None),
+            ("select", f"cleaning_mode_{SLUG}", "cleaning_mode"),
+            ("image", f"{SLUG}_map_Home", None),
         ):
             registry.async_get_or_create(
                 domain,
@@ -197,9 +300,10 @@ async def setup(hass, roborock_entry):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
         return SimpleNamespace(
-            vacuum=vacuum,
-            coordinator=coordinator,
+            vacuum=cloud.vacuum,
+            coordinator=entry.runtime_data.vacuums[0],
             entry=entry,
+            device=device,
             camera=lambda: next(iter(hass.data[DATA_COMPONENT].entities)),
         )
 

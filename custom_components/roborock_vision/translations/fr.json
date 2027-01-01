@@ -3,30 +3,47 @@
     "step": {
       "user": {
         "title": "Compte Roborock",
-        "description": "Choisissez le compte Roborock du robot.",
+        "description": "Roborock Vision utilise sa propre connexion à votre compte. Roborock envoie un code à votre adresse e-mail. L'intégration officielle et l'application restent connectées.",
         "data": {
-          "roborock_entry_id": "Compte Roborock"
+          "username": "E-mail",
+          "region": "Région"
+        }
+      },
+      "code": {
+        "title": "Code",
+        "description": "Saisissez le code envoyé à {email}.",
+        "data": {
+          "code": "Code"
         }
       },
       "pattern": {
         "title": "Roborock Vision",
         "description": "Le schéma ne sert qu'à la vidéo en direct.",
         "data": {
-          "camera_pin": "Schéma vidéo",
-          "dashboard": "Afficher le dashboard dans le menu latéral",
-          "dashboard_title": "Nom du dashboard"
+          "camera_pin": "Schéma vidéo"
         },
         "data_description": {
           "camera_pin": "Chiffres du schéma que vous dessinez dans l'application Roborock pour ouvrir la vidéo. Les points sont numérotés de gauche à droite depuis le haut : 1 2 3 / 4 5 6 / 7 8 9. Indiquez chaque point traversé par le trait. Seule l'empreinte demandée par le robot est enregistrée. Laissez vide si votre robot n'a pas de vidéo en direct."
         }
+      },
+      "reauth_confirm": {
+        "title": "Connexion à Roborock",
+        "description": "Roborock Vision doit se connecter à votre compte Roborock. Votre schéma vidéo est conservé."
       }
     },
     "error": {
-      "invalid_pattern": "Saisissez le schéma sous forme de 4 à 9 chiffres de 1 à 9, sans répétition. Les points sont numérotés de gauche à droite depuis le haut : 1 2 3 / 4 5 6 / 7 8 9."
+      "invalid_pattern": "Saisissez le schéma sous forme de 4 à 9 chiffres de 1 à 9, sans répétition. Les points sont numérotés de gauche à droite depuis le haut : 1 2 3 / 4 5 6 / 7 8 9.",
+      "invalid_email": "Ce compte Roborock n'existe pas. Vérifiez l'adresse e-mail et la région.",
+      "invalid_code": "Ce code n'est pas valable.",
+      "too_many_codes": "Trop de codes demandés. Réessayez plus tard.",
+      "user_agreement": "Ouvrez d'abord l'application Roborock et acceptez les conditions d'utilisation. Les comptes Mi Home ne sont pas pris en charge.",
+      "cannot_connect": "Le cloud Roborock ne répond pas."
     },
     "abort": {
-      "no_roborock": "L'intégration Roborock doit d'abord être installée et démarrée.",
-      "already_configured": "Ce compte Roborock est déjà configuré."
+      "no_roborock": "Configurez d'abord l'intégration Roborock officielle.",
+      "already_configured": "Ce compte Roborock est déjà configuré.",
+      "reauth_successful": "Connexion réussie.",
+      "unique_id_mismatch": "Connectez-vous au même compte Roborock."
     }
   },
   "options": {
@@ -34,9 +51,7 @@
       "init": {
         "title": "Roborock Vision",
         "data": {
-          "camera_pin": "Schéma vidéo",
-          "dashboard": "Afficher le dashboard dans le menu latéral",
-          "dashboard_title": "Nom du dashboard"
+          "camera_pin": "Schéma vidéo"
         },
         "data_description": {
           "camera_pin": "Chiffres du schéma que vous dessinez dans l'application Roborock pour ouvrir la vidéo. Les points sont numérotés de gauche à droite depuis le haut : 1 2 3 / 4 5 6 / 7 8 9. Indiquez chaque point traversé par le trait. Seule l'empreinte demandée par le robot est enregistrée. Laissez vide pour garder le schéma actuel."
@@ -121,6 +136,23 @@
     },
     "vacuum_not_found": {
       "message": "{entity_id} n'est pas un robot géré par Roborock Vision."
+    },
+    "settings_unknown": {
+      "message": "Rien n'a été envoyé : le robot n'indique pas les réglages à utiliser avec ce mode ({settings}). Choisissez ce mode une fois dans l'application Roborock."
+    },
+    "scrub_needs_mopping": {
+      "message": "Choisissez d'abord un mode avec lavage."
+    }
+  },
+  "selector": {
+    "region": {
+      "options": {
+        "auto": "Automatique",
+        "us": "États-Unis",
+        "eu": "Europe",
+        "ru": "Russie",
+        "cn": "Chine"
+      }
     }
   }
 }

@@ -4,24 +4,11 @@ import pytest
 from homeassistant.core import Context, State
 from homeassistant.exceptions import HomeAssistantError, Unauthorized
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import mock_restore_cache
-from roborock.roborock_typing import RoborockCommand
+from pytest_homeassistant_custom_component.common import (
+    mock_restore_cache_with_extra_data,
+)
 
-from .conftest import REFUSED, FakeVacuum
-
-
-@pytest.fixture(autouse=True)
-def _raw_commands(monkeypatch):
-    """Accept commands given by name, like the real library."""
-    original = FakeVacuum.handle
-
-    async def handle(self, channel, command, params):
-        if isinstance(command, RoborockCommand):
-            return await original(self, channel, command, params)
-        self.log.append((channel, command, params))
-        return ["ok"]
-
-    monkeypatch.setattr(FakeVacuum, "handle", handle)
+from .conftest import REFUSED, SEQUENCE
 
 
 def select(hass, key):
@@ -47,98 +34,120 @@ async def clean(hass, **data):
     )
 
 
-SEQUENCE = "app_set_clean_sequence_type"
-
-
 async def test_vacuum_then_mop(hass, setup):
     env = await setup()
     assert await choose(hass, "app_cleaning_mode", "vac_then_mop") == "vac_then_mop"
-    # Max+ is not allowed while mopping; the water flow in use is kept.
+    # Only the order changes: the rest is what the vacuum reports.
     assert env.vacuum.params(SEQUENCE) == [
         {
             "fan_power": 104,
             "mop_mode": 300,
-            "mop_power": 1,
             "water_box_mode": 230,
-            "repeat": 1,
+            "repeat": 2,
             "type": 1,
         }
     ]
     await clean(hass)
     assert env.vacuum.params("APP_START") == [[{"clean_mop": 1}]]
     await clean(hass, rooms=[3, 5])
-    (rooms,) = env.vacuum.params("APP_SEGMENT_CLEAN")
-    assert rooms[0]["segments"] == [3, 5]
-    # The mode is sent again before each start.
-    assert [p["type"] for p in env.vacuum.params(SEQUENCE)] == [1, 1, 1]
+    assert env.vacuum.params("APP_SEGMENT_CLEAN") == [
+        [{"segments": [3, 5], "repeat": 2}]
+    ]
+    # Starting a cleaning sends no setting.
+    assert len(env.vacuum.params(SEQUENCE)) == 1
 
 
-async def test_other_modes(hass, setup):
+async def test_other_modes_and_back(hass, setup):
     env = await setup()
     for option in ("vacuum", "mop", "smart_mode"):
-        await choose(hass, "app_cleaning_mode", option)
+        assert await choose(hass, "app_cleaning_mode", option) == option
     sent = [params[0] for params in env.vacuum.params("SET_CLEAN_MOTOR_MODE")]
-    assert (sent[0]["fan_power"], sent[0]["water_box_mode"]) == (108, 200)
-    assert (sent[1]["fan_power"], sent[1]["water_box_mode"]) == (105, 230)
-    assert (sent[2]["fan_power"], sent[2]["water_box_mode"]) == (110, 209)
+    assert sent == [
+        {"fan_power": 104, "water_box_mode": 200, "mop_mode": 300},
+        {"fan_power": 105, "water_box_mode": 230, "mop_mode": 300},
+        {"fan_power": 110, "water_box_mode": 209, "mop_mode": 306},
+    ]
+    # The levels in use before those modes come back.
+    await choose(hass, "app_cleaning_mode", "vac_and_mop")
+    (params,) = env.vacuum.params(SEQUENCE)
+    assert (params["fan_power"], params["water_box_mode"]) == (104, 230)
+    assert params["mop_mode"] == 300
 
 
 async def test_mode_changed_in_the_app(hass, setup):
     env = await setup()
-    await choose(hass, "app_cleaning_mode", "vac_then_mop")
-    env.coordinator.properties_api.status.current_cleaning_mode_name = "mop"
-    env.coordinator.async_update_listeners()
-    assert hass.states.get(select(hass, "app_cleaning_mode")).state == "mop"
+    env.vacuum.status["seq_type"] = 1
+    await env.coordinator.async_refresh()
+    assert hass.states.get(select(hass, "app_cleaning_mode")).state == "vac_then_mop"
+    env.vacuum.status["fan_power"] = 106
+    await env.coordinator.async_refresh()
+    assert hass.states.get(select(hass, "app_cleaning_mode")).state == "unknown"
 
 
-async def test_leaving_smartplan_uses_normal_settings(hass, setup):
-    env = await setup()
-    status = env.coordinator.properties_api.status
-    status.fan_power, status.water_box_mode, status.mop_mode = 110, 209, 306
+@pytest.mark.parametrize(
+    "status",
+    [
+        {"fan_power": 110, "water_box_mode": 209, "mop_mode": 306},
+        {"water_box_mode": 200},
+        {"fan_power": 108},
+        {"mop_mode": None},
+    ],
+)
+async def test_unknown_level_sends_nothing(hass, setup, status):
+    env = await setup(**status)
+    with pytest.raises(HomeAssistantError) as error:
+        await choose(hass, "app_cleaning_mode", "vac_then_mop")
+    assert error.value.translation_key == "settings_unknown"
+    assert not env.vacuum.params(SEQUENCE)
+    assert not env.vacuum.params("SET_CLEAN_MOTOR_MODE")
+
+
+async def test_levels_are_kept_over_a_restart(hass, setup):
+    er.async_get(hass).async_get_or_create(
+        "select",
+        "roborock_vision",
+        "secret-duid_app_cleaning_mode",
+        suggested_object_id="mode",
+    )
+    levels = {"fan_power": 102, "water_box_mode": 210, "mop_mode": 303}
+    mock_restore_cache_with_extra_data(
+        hass, [(State("select.mode", "smart_mode"), levels)]
+    )
+    env = await setup(fan_power=110, water_box_mode=209, mop_mode=306)
     await choose(hass, "app_cleaning_mode", "vac_and_mop")
     (params,) = env.vacuum.params(SEQUENCE)
-    assert (params["fan_power"], params["water_box_mode"], params["mop_mode"]) == (
-        102,
-        210,
-        300,
-    )
+    assert levels.items() <= params.items()
 
 
 async def test_scrub_intensity(hass, setup):
     env = await setup()
+    assert hass.states.get(select(hass, "scrub_intensity")).state == "unknown"
     assert await choose(hass, "scrub_intensity", "extreme") == "extreme"
-    assert env.vacuum.params(SEQUENCE)[0]["mop_power"] == 4
+    (params,) = env.vacuum.params(SEQUENCE)
+    assert (params["mop_power"], params["type"]) == (4, 0)
+    # Not repeated with a later choice: the vacuum does not report it.
+    await choose(hass, "app_cleaning_mode", "vac_then_mop")
+    assert "mop_power" not in env.vacuum.params(SEQUENCE)[1]
+    await choose(hass, "app_cleaning_mode", "vacuum")
+    with pytest.raises(HomeAssistantError) as error:
+        await choose(hass, "scrub_intensity", "soft")
+    assert error.value.translation_key == "scrub_needs_mopping"
 
 
-async def test_refused_mode_is_not_remembered(hass, setup, monkeypatch):
-    await setup()
-
-    async def refuse(*args):
-        raise REFUSED
-
-    monkeypatch.setattr(FakeVacuum, "handle", refuse)
+async def test_refused_mode(hass, setup):
+    env = await setup()
+    env.vacuum.replies[SEQUENCE] = REFUSED
     with pytest.raises(HomeAssistantError):
         await choose(hass, "app_cleaning_mode", "vac_then_mop")
     assert hass.states.get(select(hass, "app_cleaning_mode")).state == "vac_and_mop"
     with pytest.raises(HomeAssistantError):
         await choose(hass, "scrub_intensity", "soft")
-    assert hass.states.get(select(hass, "scrub_intensity")).state == "standard"
-
-
-async def test_sequence_is_restored(hass, setup):
-    mock_restore_cache(hass, [State("select.none_app_cleaning_mode", "vac_then_mop")])
-    er.async_get(hass).async_get_or_create(
-        "select",
-        "roborock_vision",
-        "secret-duid_app_cleaning_mode",
-        suggested_object_id="none_app_cleaning_mode",
-    )
-    await setup()
-    assert hass.states.get(select(hass, "app_cleaning_mode")).state == "vac_then_mop"
+    assert hass.states.get(select(hass, "scrub_intensity")).state == "unknown"
+    assert len(env.vacuum.params(SEQUENCE)) == 2
 
 
 async def test_vacuum_without_sequence(hass, setup):
-    env = await setup(sequence=False)
+    env = await setup(sequence=False, seq_type=None, repeat=None)
     assert select(hass, "app_cleaning_mode") is None
     await clean(hass)
     assert env.vacuum.params("APP_START") == [[]]

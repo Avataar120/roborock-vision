@@ -22,6 +22,7 @@ const TEXTS = {
     cable: "Cable", pet_waste: "Pet waste", shoes: "Shoes", pedestal: "Pedestal", power_strip: "Power strip", scale: "Scale", fabric: "Fabric or paper",
     obstacle: "Unidentified obstacle", dustpan: "Dustpan", furniture: "Furniture with a crossbar", pet: "Pet", mirror: "Floor mirror", plant: "Plant",
     hanger: "Hanger", plastic_bag: "Plastic bag", bag: "Bag", card: "Card",
+    d_dashboard: "Map, controls, live video, dock and maintenance of your Roborock vacuums",
     d_map: "Map of a Roborock vacuum: rooms to clean and detected objects with their photo", d_live: "Live video of a Roborock vacuum, with arrows to drive it",
   },
   fr: {
@@ -37,6 +38,7 @@ const TEXTS = {
     cable: "Câble", pet_waste: "Déjection d'animal", shoes: "Chaussures", pedestal: "Socle", power_strip: "Multiprise", scale: "Balance", fabric: "Tissu ou papier",
     obstacle: "Obstacle non identifié", dustpan: "Pelle", furniture: "Meuble à traverse", pet: "Animal", mirror: "Miroir au sol", plant: "Plante",
     hanger: "Cintre", plastic_bag: "Sac plastique", bag: "Sac", card: "Carte",
+    d_dashboard: "Carte, commandes, vidéo en direct, station et entretien de vos robots Roborock",
     d_map: "Carte d'un robot Roborock : pièces à nettoyer et objets détectés avec leur photo", d_live: "Vidéo en direct d'un robot Roborock, avec des flèches pour le piloter",
   },
 };
@@ -350,6 +352,7 @@ class RoborockLiveViewCard extends HTMLElement {
   setConfig(config) {
     if (!config.entity?.startsWith("camera.")) throw new Error("Set a camera in \"entity\"");
     this._config = config;
+    this._found = undefined;
     if (this.shadowRoot) return;
     const arrow = (d, icon) => `<button class="arrow" data-direction="${d}"><ha-icon icon="${icon}"></ha-icon></button>`;
     this.attachShadow({ mode: "open" }).innerHTML = `<style>
@@ -445,12 +448,14 @@ class RoborockLiveViewCard extends HTMLElement {
     $("#dock").hidden = !this._vacuum();
   }
 
-  // The vacuum of the same device as the camera, unless the card names one.
-  _vacuum() {
-    if (this._config.vacuum) return this._config.vacuum;
-    const entities = this._hass.entities || {};
-    const device = entities[this._config.entity]?.device_id;
-    return device && Object.keys(entities).find((id) => id.startsWith("vacuum.") && entities[id].device_id === device);
+  _vacuum() { return this._config.vacuum || this._found; }
+
+  // The vacuum that has this camera, unless the card names one.
+  async _find() {
+    if (this._vacuum()) return;
+    const { vacuums } = await this._hass.callWS({ type: `${DOMAIN}/vacuums` }).catch(() => ({ vacuums: [] }));
+    this._found = vacuums.find((v) => v.entities.camera === this._config.entity)?.entities.vacuum;
+    this._update();
   }
 
   static getStubConfig(hass) {
@@ -477,6 +482,7 @@ class RoborockLiveViewCard extends HTMLElement {
     const d = this.shadowRoot.querySelector("dialog");
     this._message(text(this._hass, "hint"));
     d.showModal();
+    this._find();
     const stream = (await window.loadCardHelpers()).createCardElement({
       type: "picture-entity", entity: this._config.entity, camera_view: "live", show_name: false, show_state: false,
       aspect_ratio: "16:9", tap_action: { action: "none" }, hold_action: { action: "none" },
@@ -547,6 +553,12 @@ class RoborockLiveViewCard extends HTMLElement {
   }
 }
 class RoborockVisionStrategy extends HTMLElement {
+  // Title and icon proposed when the dashboard is added from the Home Assistant dialog.
+  static async getCreateSuggestions(hass) {
+    const { vacuums } = await hass.callWS({ type: `${DOMAIN}/vacuums` }).catch(() => ({ vacuums: [] }));
+    return { title: vacuums.length === 1 ? vacuums[0].name : "Roborock", icon: "mdi:robot-vacuum" };
+  }
+
   static async generate(config, hass) {
     let { vacuums } = await hass.callWS({ type: `${DOMAIN}/vacuums` });
     if (config.vacuums) vacuums = vacuums.filter((v) => config.vacuums.includes(v.entities.vacuum));
@@ -559,7 +571,9 @@ class RoborockVisionStrategy extends HTMLElement {
     // Shorter or clearer than the names of the built-in integration.
     const label = (id, role) => {
       const state = hass.states[id];
-      return (role && text(hass, role)) || (state && hass.formatEntityName?.(state, { type: "entity" })) || state?.attributes.friendly_name || id;
+      const full = (role && text(hass, role)) || (state && hass.formatEntityName?.(state, { type: "entity" })) || state?.attributes.friendly_name || id;
+      // While Home Assistant is still loading, its names start with the one of the vacuum.
+      return name && full.startsWith(`${name} `) ? full.slice(name.length + 1) : full;
     };
     const heading = (key, icon, badge) => ({ type: "heading", heading: text(hass, key), icon, ...(badge && { badges: [{ type: "entity", entity: badge }] }) });
     const subtitle = (key) => ({ type: "heading", heading: text(hass, key), heading_style: "subtitle" });
@@ -604,6 +618,13 @@ define("roborock-start-card", RoborockStartCard);
 define("roborock-choice-card", RoborockChoiceCard);
 define("roborock-live-view-card", RoborockLiveViewCard);
 define("ll-strategy-dashboard-roborock-vision", RoborockVisionStrategy);
+window.customStrategies = window.customStrategies || [];
+if (!window.customStrategies.some((s) => s.type === "roborock-vision")) {
+  window.customStrategies.push({
+    type: "roborock-vision", strategyType: "dashboard", name: "Roborock Vision", description: text(undefined, "d_dashboard"),
+    documentationURL: "https://github.com/Avataar120/roborock-vision#dashboard",
+  });
+}
 window.customCards = window.customCards || [];
 if (!window.customCards.some((c) => c.type === "roborock-map-card")) {
   const documentationURL = "https://github.com/Avataar120/roborock-vision";

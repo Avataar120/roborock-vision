@@ -29,7 +29,6 @@ if __name__ == "__main__":
         "bluetooth",
         "camera",
         "frontend",
-        "lovelace",
         "roborock",
         "stream",
     ):

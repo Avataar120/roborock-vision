@@ -3,30 +3,47 @@
     "step": {
       "user": {
         "title": "Roborock account",
-        "description": "Choose the Roborock account of your vacuum.",
+        "description": "Roborock Vision uses its own connection to your account. Roborock sends a code to your email address. The built-in integration and the app stay logged in.",
         "data": {
-          "roborock_entry_id": "Roborock account"
+          "username": "Email",
+          "region": "Region"
+        }
+      },
+      "code": {
+        "title": "Code",
+        "description": "Enter the code sent to {email}.",
+        "data": {
+          "code": "Code"
         }
       },
       "pattern": {
         "title": "Roborock Vision",
         "description": "The pattern is only needed for the live video.",
         "data": {
-          "camera_pin": "Video pattern",
-          "dashboard": "Show the dashboard in the sidebar",
-          "dashboard_title": "Dashboard name"
+          "camera_pin": "Video pattern"
         },
         "data_description": {
           "camera_pin": "Digits of the pattern you draw in the Roborock app to open the video. The dots are numbered left to right from the top: 1 2 3 / 4 5 6 / 7 8 9. Include every dot the line passes through. Only the digest the vacuum requires is stored. Leave blank if your vacuum has no live video."
         }
+      },
+      "reauth_confirm": {
+        "title": "Log in to Roborock",
+        "description": "Roborock Vision needs to log in to your Roborock account. Your video pattern is kept."
       }
     },
     "error": {
-      "invalid_pattern": "Enter the pattern as 4 to 9 digits from 1 to 9, with no repeated dots. The dots are numbered left to right from the top: 1 2 3 / 4 5 6 / 7 8 9."
+      "invalid_pattern": "Enter the pattern as 4 to 9 digits from 1 to 9, with no repeated dots. The dots are numbered left to right from the top: 1 2 3 / 4 5 6 / 7 8 9.",
+      "invalid_email": "This Roborock account does not exist. Check the email address and the region.",
+      "invalid_code": "This code is not valid.",
+      "too_many_codes": "Too many codes were requested. Try again later.",
+      "user_agreement": "Open the Roborock app and accept the user agreement first. Mi Home accounts are not supported.",
+      "cannot_connect": "The Roborock cloud does not answer."
     },
     "abort": {
-      "no_roborock": "Set up the built-in Roborock integration and wait until it is running first.",
-      "already_configured": "This Roborock account is already set up."
+      "no_roborock": "Set up the built-in Roborock integration first.",
+      "already_configured": "This Roborock account is already set up.",
+      "reauth_successful": "Logged in.",
+      "unique_id_mismatch": "Log in to the same Roborock account."
     }
   },
   "options": {
@@ -34,9 +51,7 @@
       "init": {
         "title": "Roborock Vision",
         "data": {
-          "camera_pin": "Video pattern",
-          "dashboard": "Show the dashboard in the sidebar",
-          "dashboard_title": "Dashboard name"
+          "camera_pin": "Video pattern"
         },
         "data_description": {
           "camera_pin": "Digits of the pattern you draw in the Roborock app to open the video. The dots are numbered left to right from the top: 1 2 3 / 4 5 6 / 7 8 9. Include every dot the line passes through. Only the digest the vacuum requires is stored. Leave blank to keep the current pattern."
@@ -121,6 +136,23 @@
     },
     "vacuum_not_found": {
       "message": "{entity_id} is not a vacuum handled by Roborock Vision."
+    },
+    "settings_unknown": {
+      "message": "Nothing was sent: the vacuum does not report the levels to use with this mode ({settings}). Choose this mode once in the Roborock app."
+    },
+    "scrub_needs_mopping": {
+      "message": "Choose a mode that mops first."
+    }
+  },
+  "selector": {
+    "region": {
+      "options": {
+        "auto": "Automatic",
+        "us": "United States",
+        "eu": "Europe",
+        "ru": "Russia",
+        "cn": "China"
+      }
     }
   }
 }
