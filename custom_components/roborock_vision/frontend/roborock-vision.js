@@ -612,12 +612,23 @@ class RoborockVisionStrategy extends HTMLElement {
   }
 }
 
-const define = (name, type) => customElements.get(name) || customElements.define(name, type);
-define("roborock-map-card", RoborockMapCard);
-define("roborock-start-card", RoborockStartCard);
-define("roborock-choice-card", RoborockChoiceCard);
-define("roborock-live-view-card", RoborockLiveViewCard);
-define("ll-strategy-dashboard-roborock-vision", RoborockVisionStrategy);
+const ELEMENTS = {
+  "roborock-map-card": RoborockMapCard,
+  "roborock-start-card": RoborockStartCard,
+  "roborock-choice-card": RoborockChoiceCard,
+  "roborock-live-view-card": RoborockLiveViewCard,
+  "ll-strategy-dashboard-roborock-vision": RoborockVisionStrategy,
+};
+// Home Assistant replaces the registry of elements while it loads, and forgets those defined
+// before. This file is often loaded first: wait for the main element, but not forever.
+const LOADED = Date.now();
+(function define() {
+  if (!customElements.get("home-assistant") && Date.now() - LOADED < 4000) {
+    setTimeout(define, 20);
+    return;
+  }
+  for (const [name, type] of Object.entries(ELEMENTS)) if (!customElements.get(name)) customElements.define(name, type);
+})();
 window.customStrategies = window.customStrategies || [];
 if (!window.customStrategies.some((s) => s.type === "roborock-vision")) {
   window.customStrategies.push({

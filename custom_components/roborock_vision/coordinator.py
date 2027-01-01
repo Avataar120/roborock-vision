@@ -183,18 +183,19 @@ def async_when_known(
     """Call back once for each vacuum, as soon as its features are known."""
 
     def follow(vacuum: VacuumCoordinator) -> None:
-        if vacuum.features is not None:
-            add(vacuum)
-            return
+        added = False
 
         @callback
         def check() -> None:
-            if vacuum.features is not None:
-                stop()
+            nonlocal added
+            if not added and vacuum.features is not None:
+                added = True
                 add(vacuum)
 
-        stop = vacuum.async_add_listener(check)
-        entry.async_on_unload(stop)
+        check()
+        if not added:
+            # Kept until the entry is unloaded: a listener can only be removed once.
+            entry.async_on_unload(vacuum.async_add_listener(check))
 
     for vacuum in vacuums:
         follow(vacuum)

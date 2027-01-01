@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1
+
+Fixed:
+
+- Reloading the integration failed when a vacuum was offline at startup and answered later.
+- The dashboard and the cards were sometimes not found ("Custom element doesn't exist") when the page loaded quickly.
+
 ## 0.2.0
 
 Changed:

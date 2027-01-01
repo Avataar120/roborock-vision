@@ -279,3 +279,17 @@ def test_card_texts_have_the_same_keys():
     assert len(names[0]) > 40 and names[0] == names[1]
     used = set(re.findall(r'text\([\w.]+, "(\w+)"\)', source))
     assert used <= names[0]
+
+
+async def test_vacuum_offline_at_first_then_reload(hass, setup, cloud):
+    data = cloud.home.return_value
+    for device in data.devices:
+        device.online = False
+    env = await setup()
+    assert not hass.states.async_entity_ids("camera")
+    for _ in range(3):
+        await env.coordinator.async_refresh()
+        await hass.async_block_till_done()
+    assert len(hass.states.async_entity_ids("camera")) == 1
+    assert await hass.config_entries.async_reload(env.entry.entry_id)
+    assert env.entry.state is ConfigEntryState.LOADED
