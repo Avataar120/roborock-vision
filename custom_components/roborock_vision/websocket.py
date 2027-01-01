@@ -26,6 +26,7 @@ from .const import DOMAIN, ROBOROCK_DOMAIN
 from .coordinator import VacuumCoordinator, VacuumMap
 from .data import all_vacuums, entities_of, find_vacuum
 from .obstacles import read_obstacles
+from .pets import FULL, SMALL, PetLibrary
 from .photos import read_photo
 
 _LOGGER = logging.getLogger(__name__)
@@ -54,7 +55,18 @@ type _Handler = Callable[[HomeAssistant, _Connection, dict[str, Any]], Awaitable
 def async_register_commands(hass: HomeAssistant) -> None:
     """Register the commands."""
     hass.data[_PHOTOS] = _Photos()
-    for command in (ws_vacuums, ws_map, ws_photo, ws_drive):
+    for command in (
+        ws_vacuums,
+        ws_map,
+        ws_photo,
+        ws_drive,
+        ws_pets,
+        ws_pet_photo,
+        ws_sort_pets,
+        ws_rename_pet,
+        ws_remove_pet,
+        ws_delete_pet_photos,
+    ):
         websocket_api.async_register_command(hass, command)
 
 
@@ -118,6 +130,12 @@ def ws_vacuums(
             name = (device.name_by_user or device.name) if device else None
             vacuums.append({"name": name or vacuum, "entities": entities})
     connection.send_result(msg["id"], {"vacuums": vacuums})
+
+
+def _as_url(image: bytes) -> str:
+    """Return a photo as the browser wants it."""
+    kind = "png" if image.startswith(b"\x89PNG") else "jpeg"
+    return f"data:image/{kind};base64,{base64.b64encode(image).decode()}"
 
 
 async def _current_map(vacuum: VacuumCoordinator) -> VacuumMap:
@@ -184,8 +202,14 @@ async def ws_map(
         }
         for number, room in (data.rooms or {}).items()
     ]
+    library = vacuum.config_entry.runtime_data.pets
+    names = library.names() if library else {}
     objects = [
-        {**item, **place(item.pop("x"), item.pop("y"))}
+        {
+            **item,
+            "name": names.get(item["photo"]),
+            **place(item.pop("x"), item.pop("y")),
+        }
         for item in read_obstacles(current.raw)
     ]
     return {"image": image, "rooms": rooms, "objects": objects}
@@ -218,9 +242,7 @@ async def ws_photo(
             except (RoborockException, TimeoutError) as err:
                 _LOGGER.debug("Photo unavailable: %s", type(err).__name__)
                 raise _error("photo_unavailable") from err
-            kind = "png" if image.startswith(b"\x89PNG") else "jpeg"
-            encoded = base64.b64encode(image).decode()
-            photos.known[key] = f"data:image/{kind};base64,{encoded}"
+            photos.known[key] = _as_url(image)
             while len(photos.known) > _MAX_PHOTOS:
                 photos.known.popitem(last=False)
         return {"image": photos.known[key]}
@@ -246,3 +268,128 @@ async def ws_drive(
         await camera.async_end_drive()
     else:
         await camera.async_drive(*DIRECTIONS[msg["direction"]])
+
+
+def _find_library(hass: HomeAssistant, entity_id: str) -> PetLibrary:
+    """Return the pet library of the account of a vacuum."""
+    library = find_vacuum(hass, entity_id).config_entry.runtime_data.pets
+    if library is None:
+        raise _error("pets_off")
+    return library
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "roborock_vision/pets",
+        vol.Required("entity_id"): cv.entity_id,
+    }
+)
+@_command(POLICY_READ)
+async def ws_pets(
+    hass: HomeAssistant, connection: _Connection, msg: dict[str, Any]
+) -> dict[str, Any]:
+    """Return the pet library, then send it again after every change."""
+    library = _find_library(hass, msg["entity_id"])
+    vacuum = find_vacuum(hass, msg["entity_id"])
+
+    @callback
+    def send() -> None:
+        # After a reload of the integration, the card has to ask for the new library.
+        content = {"closed": True} if library.closed else library.as_dict()
+        connection.send_message(websocket_api.event_message(msg["id"], content))
+
+    connection.subscriptions[msg["id"]] = library.async_add_listener(send)
+    # The browser wants the answer before the first event.
+    hass.loop.call_soon(send)
+    if library.recognition != "on":
+        # The app may have been installed or started since.
+        vacuum.config_entry.async_create_background_task(
+            hass, library.async_refresh(), "roborock_vision_pets"
+        )
+    return {}
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "roborock_vision/pet_photo",
+        vol.Required("entity_id"): cv.entity_id,
+        vol.Required("photo"): vol.All(str, vol.Length(max=32)),
+        vol.Optional("size", default=SMALL): vol.In([SMALL, FULL]),
+    }
+)
+@_command(POLICY_READ)
+async def ws_pet_photo(
+    hass: HomeAssistant, connection: _Connection, msg: dict[str, Any]
+) -> dict[str, str]:
+    """Return a photo of the library."""
+    library = _find_library(hass, msg["entity_id"])
+    return {"image": _as_url(await library.async_read(msg["photo"], msg["size"]))}
+
+
+_PHOTOS_OF_PETS = vol.All([str], vol.Length(min=1, max=500))
+_NAME = vol.All(str, vol.Length(max=40))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "roborock_vision/sort_pets",
+        vol.Required("entity_id"): cv.entity_id,
+        vol.Required("photos"): _PHOTOS_OF_PETS,
+        vol.Exclusive("pet", "who"): vol.Any(None, str),
+        vol.Exclusive("name", "who"): _NAME,
+    }
+)
+@_command(POLICY_CONTROL)
+async def ws_sort_pets(
+    hass: HomeAssistant, connection: _Connection, msg: dict[str, Any]
+) -> None:
+    """Sort photos: a pet, a new name, not a pet, or nothing to sort them later."""
+    library = _find_library(hass, msg["entity_id"])
+    await library.async_label(msg["photos"], msg.get("pet"), msg.get("name"))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "roborock_vision/rename_pet",
+        vol.Required("entity_id"): cv.entity_id,
+        vol.Required("pet"): str,
+        vol.Required("name"): _NAME,
+    }
+)
+@_command(POLICY_CONTROL)
+async def ws_rename_pet(
+    hass: HomeAssistant, connection: _Connection, msg: dict[str, Any]
+) -> None:
+    """Give another name to a pet."""
+    library = _find_library(hass, msg["entity_id"])
+    await library.async_rename(msg["pet"], msg["name"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "roborock_vision/remove_pet",
+        vol.Required("entity_id"): cv.entity_id,
+        vol.Required("pet"): str,
+    }
+)
+@_command(POLICY_CONTROL)
+async def ws_remove_pet(
+    hass: HomeAssistant, connection: _Connection, msg: dict[str, Any]
+) -> None:
+    """Remove a pet and keep its photos."""
+    await _find_library(hass, msg["entity_id"]).async_remove_pet(msg["pet"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "roborock_vision/delete_pet_photos",
+        vol.Required("entity_id"): cv.entity_id,
+        vol.Required("photos"): _PHOTOS_OF_PETS,
+    }
+)
+@_command(POLICY_CONTROL)
+async def ws_delete_pet_photos(
+    hass: HomeAssistant, connection: _Connection, msg: dict[str, Any]
+) -> None:
+    """Delete photos of the library."""
+    await _find_library(hass, msg["entity_id"]).async_delete(msg["photos"])

@@ -26,7 +26,16 @@ async def async_get_config_entry_diagnostics(
 ) -> dict[str, Any]:
     """Return what is needed to tell why something is missing."""
     account = getattr(entry, "runtime_data", None)
+    pets = account.pets if account else None
     return {
+        "pets": {
+            "recognition": pets.recognition,
+            "photos": len(pets.photos),
+            "waiting": pets.waiting(),
+            "accuracy": pets.accuracy,
+        }
+        if pets
+        else None,
         "pattern_set": bool(entry.options.get(CONF_CAMERA_PIN_HASH)),
         "vacuums": [
             {

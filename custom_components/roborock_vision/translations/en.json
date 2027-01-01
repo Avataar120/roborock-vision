@@ -51,15 +51,20 @@
       "init": {
         "title": "Roborock Vision",
         "data": {
-          "camera_pin": "Video pattern"
+          "camera_pin": "Video pattern",
+          "pets": "Keep the photos of pets",
+          "pets_url": "Address of the Roborock Vision Pets app"
         },
         "data_description": {
-          "camera_pin": "Digits of the pattern you draw in the Roborock app to open the video. The dots are numbered left to right from the top: 1 2 3 / 4 5 6 / 7 8 9. Include every dot the line passes through. Only the digest the vacuum requires is stored. Leave blank to keep the current pattern."
+          "camera_pin": "Digits of the pattern you draw in the Roborock app to open the video. The dots are numbered left to right from the top: 1 2 3 / 4 5 6 / 7 8 9. Include every dot the line passes through. Only the digest the vacuum requires is stored. Leave blank to keep the current pattern.",
+          "pets": "Photos of pets taken by the vacuum are kept in Home Assistant, so that you can sort them by pet. They never leave it. Turning this off keeps the photos already taken.",
+          "pets_url": "Leave blank: the app is found by itself when it is installed on this Home Assistant. Only needed when it runs on another machine, for example http://192.168.1.10:8101."
         }
       }
     },
     "error": {
-      "invalid_pattern": "Enter the pattern as 4 to 9 digits from 1 to 9, with no repeated dots. The dots are numbered left to right from the top: 1 2 3 / 4 5 6 / 7 8 9."
+      "invalid_pattern": "Enter the pattern as 4 to 9 digits from 1 to 9, with no repeated dots. The dots are numbered left to right from the top: 1 2 3 / 4 5 6 / 7 8 9.",
+      "recognition_unreachable": "The Roborock Vision Pets app does not answer at this address."
     }
   },
   "entity": {
@@ -87,6 +92,12 @@
           "strong": "Strong",
           "extreme": "Extreme"
         }
+      }
+    },
+    "sensor": {
+      "pet_photos_to_sort": {
+        "name": "Pet photos to sort",
+        "unit_of_measurement": "photos"
       }
     }
   },
@@ -142,6 +153,21 @@
     },
     "scrub_needs_mopping": {
       "message": "Choose a mode that mops first."
+    },
+    "pets_off": {
+      "message": "The pet library is off. Turn it on with Configure, on the Roborock Vision integration."
+    },
+    "pet_gone": {
+      "message": "This pet is no longer in the library."
+    },
+    "pet_photo_gone": {
+      "message": "This photo is no longer in the library."
+    },
+    "pet_name_missing": {
+      "message": "Enter a name."
+    },
+    "pet_name_used": {
+      "message": "{name} is already in the library."
     }
   },
   "selector": {

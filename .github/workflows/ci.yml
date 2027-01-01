@@ -19,4 +19,13 @@ jobs:
       - run: pip install pytest-homeassistant-custom-component
       - run: python tests/install_requirements.py pip install
       - run: pytest -q
-      - run: pip install ruff && ruff check custom_components tests
+      - run: pip install ruff && ruff check custom_components tests pet_recognition
+
+  pet_recognition:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build -t pets pet_recognition
+      - run: docker run -d --name pets -p 8101:8101 pets
+      - run: curl --retry 20 --retry-delay 2 --retry-all-errors --fail http://localhost:8101/health
+      - run: curl --fail --data-binary @pet_recognition/icon.png http://localhost:8101/analyze

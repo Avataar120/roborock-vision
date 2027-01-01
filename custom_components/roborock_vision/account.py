@@ -24,6 +24,7 @@ from roborock.web_api import RoborockApiClient
 from .client import VacuumClient
 from .const import CONF_BASE_URL, CONF_USER_DATA, DOMAIN
 from .coordinator import VacuumCoordinator
+from .pets import PetLibrary, pets_enabled
 
 _LOGGER = logging.getLogger(__name__)
 # The Q7 and Q10 series speak another protocol.
@@ -37,9 +38,12 @@ class Account:
 
     vacuums: list[VacuumCoordinator]
     session: MqttSession
+    pets: PetLibrary | None = None
 
     async def async_close(self) -> None:
-        """Close every connection."""
+        """Save the pet library and close every connection."""
+        if self.pets:
+            await self.pets.async_stop()
         for vacuum in self.vacuums:
             vacuum.client.close()
         await self.session.close()
@@ -108,4 +112,8 @@ async def async_open_account(hass: HomeAssistant, entry: ConfigEntry) -> Account
             online.append(vacuum)
     _LOGGER.debug("%d vacuums, %d online", len(vacuums), len(online))
     await asyncio.gather(*(vacuum.async_refresh() for vacuum in online))
-    return Account(vacuums, session)
+    library = None
+    if pets_enabled(entry):
+        library = PetLibrary(hass, entry, vacuums)
+        await library.async_start()
+    return Account(vacuums, session, library)

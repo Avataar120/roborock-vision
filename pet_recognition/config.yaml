@@ -1,0 +1,16 @@
+name: Roborock Vision Pets
+version: "1.0.0"
+slug: roborock_vision_pets
+description: Recognizes your pets on the photos of your vacuum, for the Roborock Vision integration
+url: https://github.com/Avataar120/roborock-vision
+arch:
+  - amd64
+  - aarch64
+startup: services
+boot: auto
+init: false
+ports:
+  8101/tcp: null
+ports_description:
+  8101/tcp: Only needed by a Home Assistant on another machine
+watchdog: http://[HOST]:[PORT:8101]/health

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+Added:
+
+- Pet library, off until you turn it on with **Configure**: the photos of pets are kept, sorted by hand or automatically, and shown on a new **Pets** page of the dashboard. The map gives the name of the pet.
+- **Roborock Vision Pets**, an optional app in this same repository, which recognizes your pets without sending anything to the internet.
+- Sensor with the number of pet photos to sort.
+
 ## 0.2.1
 
 Fixed:

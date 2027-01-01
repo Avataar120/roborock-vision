@@ -259,7 +259,12 @@ def cloud(monkeypatch):
 async def setup(hass, roborock_entry, cloud, monkeypatch):
     """Set up the integration with one simulated vacuum."""
 
-    async def _setup(video: bool = True, sequence: bool = True, **status):
+    async def _setup(
+        video: bool = True,
+        sequence: bool = True,
+        options: dict | None = None,
+        **status,
+    ):
         cloud.vacuum.status.update(status)
         features = SimpleNamespace(
             is_video_monitor_supported=video,
@@ -275,7 +280,7 @@ async def setup(hass, roborock_entry, cloud, monkeypatch):
             version=2,
             unique_id=USER["rruid"],
             data=LOGIN,
-            options={"camera_pin_hash": DIGEST},
+            options={"camera_pin_hash": DIGEST, **(options or {})},
         )
         entry.add_to_hass(hass)
         device = dr.async_get(hass).async_get_or_create(

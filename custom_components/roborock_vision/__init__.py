@@ -22,6 +22,7 @@ from .const import (
     PLATFORMS,
     STATIC_URL,
 )
+from .pets import async_remove_pets, pets_enabled
 from .services import async_register_services
 from .websocket import async_register_commands
 
@@ -57,7 +58,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: VisionConfigEntry) -> bo
         raise ConfigEntryNotReady("The Roborock cloud does not answer") from err
     entry.runtime_data = account
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    entry.async_on_unload(entry.add_update_listener(_async_options_changed))
     return True
+
+
+async def _async_options_changed(hass: HomeAssistant, entry: VisionConfigEntry) -> None:
+    """Start or stop the pet library. The video pattern is read when it is needed."""
+    library = entry.runtime_data.pets
+    if pets_enabled(entry) != (library is not None):
+        hass.config_entries.async_schedule_reload(entry.entry_id)
+    elif library:
+        await library.async_refresh()
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: VisionConfigEntry) -> bool:
@@ -69,7 +80,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: VisionConfigEntry) -> b
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: VisionConfigEntry) -> None:
-    """Forget the devices of the account."""
+    """Forget the devices of the account and the pets."""
+    await async_remove_pets(hass, entry)
     await home_store(hass, entry).async_remove()
 
 

@@ -8,6 +8,7 @@ It works next to the built-in [Roborock integration](https://www.home-assistant.
 
 - a **ready-made dashboard**, with nothing to build or configure. You [add it from the Home Assistant menu](#add-the-ready-made-dashboard) and it fills itself with your own vacuums: map, controls, dock, history and maintenance;
 - a **map** where you touch a room to clean it, or a detected object or pet to see its photo;
+- your **pets recognized** on the photos of the vacuum, with [their own page](#recognize-your-pets);
 - the **live video**, with arrows to drive the vacuum and a button to send it back to its dock;
 - the **cleaning modes of the Roborock app**, including *vacuum, then mop*.
 
@@ -98,7 +99,7 @@ type: custom:roborock-live-view-card
 entity: camera.my_vacuum_camera
 ```
 
-`custom:roborock-start-card` (`vacuum`) and `custom:roborock-choice-card` (`entity`: a cleaning mode, or a vacuum for its suction) are the start and mode buttons.
+`custom:roborock-start-card` (`vacuum`) and `custom:roborock-choice-card` (`entity`: a cleaning mode, or a vacuum for its suction) are the start and mode buttons. `custom:roborock-pets-card` (`vacuum`) shows the pets.
 
 ### Photos of detected objects
 
@@ -106,9 +107,41 @@ Touch an object or a pet on the map to see the photo taken by the vacuum. Nothin
 
 1. It asks the vacuum for its map and reads the objects in it: position, type, confidence and photo name. It also reads the longer format of recent vacuums.
 2. When you touch an object, it asks the vacuum for the full-size photo through the Roborock cloud. If that fails, it shows the thumbnail.
-3. The photo is sent to your browser and kept in memory only, never written to disk.
+3. The photo is sent to your browser and kept in memory only, never written to disk, except [photos of pets](#recognize-your-pets) if you ask for it.
 
 Objects without a photo only show their type. The vacuum clears its list of objects at each new cleaning.
+
+### Recognize your pets
+
+The vacuum photographs the pets it meets, then forgets the photos at the next cleaning. Roborock Vision can keep them and learn who is who: each pet then has its own photos, with when and in which room it was seen, and its name on the map.
+
+It is off until you turn it on:
+
+1. Go to **Settings → Devices & services → Roborock Vision → Configure** and turn on **Keep the photos of pets**. The dashboard gets a **Pets** page. Refresh the page of your browser if it does not show.
+2. Install the **Roborock Vision Pets** app, which recognizes the animals. Without it, everything works but you sort all the photos by hand.
+
+   [![Add the repository to my Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FAvataar120%2Froborock-vision)
+
+   Or go to **Settings → Apps → Install app**, open **Repositories** in the menu, add `https://github.com/Avataar120/roborock-vision`, then install **Roborock Vision Pets** and start it. The first installation takes several minutes. The integration finds the app by itself.
+3. On the **Pets** page, tell who is on the photos: choose **New pet…** and give its name once, then choose it from the list. Choose **Not a pet** when the vacuum was wrong.
+
+Recognition starts when two pets have at least 5 photos sorted by hand. A photo that clearly shows a pet is then sorted without asking. When in doubt, a name is suggested and you decide.
+
+- It only learns from the photos you sorted, so its mistakes are never learned. Touch a pet to check its photos and correct them: those sorted automatically have a small wand, and **All correct** teaches them all at once.
+- With at least 20 photos sorted by hand over several days, the page shows how well recognition does on your own pets.
+- The names at the top of the page show the photos of one pet only. **Select photos** gives the same name to several photos at once.
+- Two pets that look the same are hard to tell apart: expect more questions.
+- Each vacuum with a camera gets a sensor, **Pet photos to sort**, for a notification for example.
+- The latest 200 photos of each pet are kept, those sorted by hand first. The vacuum has to be connected to Home Assistant for its photos to be kept.
+
+The app needs a 64-bit processor and about 400 MB of memory. Home Assistant installed without apps (Container) can use it too. Run it on any computer of your network, then enter its address in **Configure**, for example `http://192.168.1.10:8101`:
+
+```
+docker build -t roborock-vision-pets "https://github.com/Avataar120/roborock-vision.git#main:pet_recognition"
+docker run -d --restart unless-stopped -p 8101:8101 --name roborock-vision-pets roborock-vision-pets
+```
+
+It has no password: keep it on your home network.
 
 ### Live video and driving
 
@@ -144,9 +177,9 @@ Vacuums that can mop after vacuuming also get two selectors: **App cleaning mode
 
 - Anyone who can open the camera in your Home Assistant can watch the video, without entering the pattern. Tell the people you live with.
 - The integration stores the digest of the pattern that the vacuum asks for, not the pattern itself. A pattern is short, so its digest is easy to reverse: treat your Home Assistant backups as sensitive.
-- Photos of objects are kept in memory only.
+- Photos of objects are kept in memory only. Photos of pets are kept in Home Assistant, and in its backups, only if you turned on [that option](#recognize-your-pets). Everything about them is computed at home. They are deleted with the integration.
 - The login to your Roborock account is stored in Home Assistant, like the one of the built-in integration. Your email address and the code are only sent to Roborock.
-- The integration contacts only the Roborock servers and your vacuums.
+- The integration contacts only the Roborock servers, your vacuums and the recognition app.
 
 ## Troubleshooting
 
@@ -154,8 +187,9 @@ Vacuums that can mop after vacuuming also get two selectors: **App cleaning mode
 - **The video does not start:** close it in the Roborock app first, only one viewer is possible at a time. Some models ask you to press a button on the vacuum.
 - **The pattern is refused:** open **Configure** on the integration and enter it again.
 - **A new vacuum does not appear:** reload the integration.
+- **The recognition app does not answer:** check that it is started in **Settings → Apps**. Photos wait, nothing is lost.
 - **Still stuck:** turn on debug logging for the integration, try again, then open an issue with the log and the diagnostics. They do not contain the pattern, its digest, your login or the identifiers of the vacuum.
 
 ## Credits
 
-The video part is based on [pickeld/roborock-camera](https://github.com/pickeld/roborock-camera) (MIT). It uses [python-roborock](https://github.com/Python-roborock/python-roborock), like the built-in integration.
+The video part is based on [pickeld/roborock-camera](https://github.com/pickeld/roborock-camera) (MIT). It uses [python-roborock](https://github.com/Python-roborock/python-roborock), like the built-in integration. Pets are recognized with [YOLOX](https://github.com/Megvii-BaseDetection/YOLOX) and [DINOv2](https://github.com/facebookresearch/dinov2) (Apache 2.0).

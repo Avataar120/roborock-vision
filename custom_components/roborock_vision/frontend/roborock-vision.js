@@ -3,8 +3,10 @@
  *   card      custom:roborock-map-card            map with rooms and detected objects   (vacuum)
  *   card      custom:roborock-live-view-card      live video with arrows to drive       (entity)
  *   card      custom:roborock-start-card          start, pause or resume                (vacuum)
+ *   card      custom:roborock-pets-card           pets photographed by the vacuum        (vacuum)
  *   card      custom:roborock-choice-card         buttons for a mode or the suction     (entity)
  */
+const DOCUMENTATION = "https://github.com/Avataar120/roborock-vision";
 const DOMAIN = "roborock_vision";
 const REPEAT = 400; // ms between two moves; each one lasts 700 ms, then the vacuum stops by itself
 const KEYS = { ArrowUp: "forward", ArrowLeft: "left", ArrowRight: "right" };
@@ -22,6 +24,12 @@ const TEXTS = {
     cable: "Cable", pet_waste: "Pet waste", shoes: "Shoes", pedestal: "Pedestal", power_strip: "Power strip", scale: "Scale", fabric: "Fabric or paper",
     obstacle: "Unidentified obstacle", dustpan: "Dustpan", furniture: "Furniture with a crossbar", pet: "Pet", mirror: "Floor mirror", plant: "Plant",
     hanger: "Hanger", plastic_bag: "Plastic bag", bag: "Bag", card: "Card",
+    pets: "Pets", to_sort: "Who is it?", question: "?", all: "All", select: "Select photos", select_all: "Select all", selected: "Selected: ", name_them: "Who are they?", no_photos: "No photo yet.", other: "Someone else…", choose: "Choose…", new_pet: "New pet…", not_a_pet: "Not a pet", pet_name: "Name of the pet",
+    save: "Save", rename: "Rename", remove_pet: "Remove this pet", remove_ask: "Its photos will have to be sorted again.", remove: "Remove", delete_photo: "Delete this photo",
+    confirm_all: "All correct", photos: "photos", last_seen: "Last seen: ", nothing_to_sort: "No photo to sort.", no_pets: "The vacuum has not photographed any pet yet. Its photos will appear here after a cleaning.",
+    sorted_alone: "Sorted automatically", show_more: "Show more", pets_failed: "Pets unavailable: ", by_hand: "Photos are sorted by hand. Install the Roborock Vision Pets app to have them sorted automatically.", how: "How to install it", how_page: "#recognize-your-pets", no_answer: "The Roborock Vision Pets app does not answer. Photos are sorted by hand meanwhile.",
+    learning: "Learning. Photos to sort by hand before recognition starts: ", first_two: "Learning. Recognition starts with two pets that have this many photos sorted by hand: ", recognizing: "Recognition is on.", measured: "Tested on your photos: sorts {sorted} % by itself, {right} % of them right.",
+    d_pets: "Pets photographed by a Roborock vacuum: sort the photos by pet and see where they were",
     d_dashboard: "Map, controls, live video, dock and maintenance of your Roborock vacuums",
     d_map: "Map of a Roborock vacuum: rooms to clean and detected objects with their photo", d_live: "Live video of a Roborock vacuum, with arrows to drive it",
   },
@@ -38,6 +46,12 @@ const TEXTS = {
     cable: "Câble", pet_waste: "Déjection d'animal", shoes: "Chaussures", pedestal: "Socle", power_strip: "Multiprise", scale: "Balance", fabric: "Tissu ou papier",
     obstacle: "Obstacle non identifié", dustpan: "Pelle", furniture: "Meuble à traverse", pet: "Animal", mirror: "Miroir au sol", plant: "Plante",
     hanger: "Cintre", plastic_bag: "Sac plastique", bag: "Sac", card: "Carte",
+    pets: "Animaux", to_sort: "Qui est-ce ?", question: " ?", all: "Tous", select: "Sélectionner des photos", select_all: "Tout sélectionner", selected: "Sélection : ", name_them: "Qui est-ce ?", no_photos: "Pas encore de photo.", other: "Un autre…", choose: "Choisir…", new_pet: "Nouvel animal…", not_a_pet: "Pas un animal", pet_name: "Nom de l'animal",
+    save: "Enregistrer", rename: "Renommer", remove_pet: "Retirer cet animal", remove_ask: "Ses photos seront à classer de nouveau.", remove: "Retirer", delete_photo: "Supprimer cette photo",
+    confirm_all: "Tout est juste", photos: "photos", last_seen: "Vu : ", nothing_to_sort: "Aucune photo à classer.", no_pets: "Le robot n'a pas encore photographié d'animal. Ses photos apparaîtront ici après un nettoyage.",
+    sorted_alone: "Classée automatiquement", show_more: "Afficher plus", pets_failed: "Animaux indisponibles : ", by_hand: "Les photos se classent à la main. Installez l'application Roborock Vision Pets pour qu'elles soient classées automatiquement.", how: "Comment l'installer", how_page: "/blob/main/README.fr.md#reconnaître-vos-animaux", no_answer: "L'application Roborock Vision Pets ne répond pas. En attendant, les photos se classent à la main.",
+    learning: "Apprentissage en cours. Photos à classer à la main avant la reconnaissance : ", first_two: "Apprentissage en cours. La reconnaissance démarre avec deux animaux ayant chacun ce nombre de photos classées à la main : ", recognizing: "Reconnaissance active.", measured: "Mesure sur vos photos : {sorted} % classées toutes seules, dont {right} % justes.",
+    d_pets: "Animaux photographiés par un robot Roborock : classer les photos par animal et voir où ils étaient",
     d_dashboard: "Carte, commandes, vidéo en direct, station et entretien de vos robots Roborock",
     d_map: "Carte d'un robot Roborock : pièces à nettoyer et objets détectés avec leur photo", d_live: "Vidéo en direct d'un robot Roborock, avec des flèches pour le piloter",
   },
@@ -219,7 +233,7 @@ class RoborockMapCard extends HTMLElement {
   async _openObject(object, name) {
     const request = (this._request = {});
     const hass = this._hass;
-    this._$("#kind").textContent = name;
+    this._$("#kind").textContent = object.name || name;
     this._$("#detail").textContent = [object.confidence ? `${text(hass, "confidence")}${object.confidence} %` : "", object.ignored ? text(hass, "ignored") : ""].filter(Boolean).join(" · ");
     this._$("#close").textContent = text(hass, "close");
     this._$("#photo").textContent = text(hass, object.photo ? "loading" : "no_photo");
@@ -552,6 +566,409 @@ class RoborockLiveViewCard extends HTMLElement {
     }
   }
 }
+class RoborockPetsCard extends HTMLElement {
+  setConfig(config) {
+    needVacuum(config);
+    const changed = this._config && this._config.vacuum !== config.vacuum;
+    this._config = config;
+    if (this.shadowRoot) {
+      if (changed) this._restart();
+      return;
+    }
+    this._images = new Map();
+    this._shown = 24;
+    this._filter = "";
+    this._selecting = false;
+    this._selected = new Set();
+    this.attachShadow({ mode: "open" }).innerHTML = `<style>${BUTTON}
+      ha-card { padding: 16px; }
+      h2 { margin: 0; font-size: 20px; font-weight: 500; }
+      h3 { margin: 24px 0 12px; font-size: 16px; font-weight: 500; }
+      #status { margin: 0; color: var(--secondary-text-color, #666); }
+      #error { margin: 8px 0 0; color: var(--error-color, #db4437); }
+      .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+      .tile { display: flex; flex-direction: column; gap: 6px; padding: 8px; min-width: 0; box-sizing: border-box; border-radius: 12px; text-align: left;
+        border: 1px solid var(--divider-color, #e0e0e0); background: none; color: var(--primary-text-color, #000); }
+      .tile > .name { font-weight: 500; overflow-wrap: anywhere; }
+      .tile > .small { font-size: 12px; color: var(--secondary-text-color, #666); }
+      .photo { position: relative; display: block; width: 100%; aspect-ratio: 1; padding: 0; border-radius: 8px; overflow: hidden; background: var(--secondary-background-color, #eee); }
+      .photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+      .photo ha-icon { position: absolute; right: 6px; bottom: 6px; padding: 4px; border-radius: 50%; color: #fff; background: rgba(0,0,0,.6); --mdc-icon-size: 16px; }
+      select, input { font: inherit; width: 100%; box-sizing: border-box; min-height: 40px; padding: 8px; border-radius: 8px; border: 1px solid var(--divider-color, #ccc);
+        background: var(--card-background-color, #fff); color: var(--primary-text-color, #000); }
+      .tile .pill { padding: 10px 8px; }
+      .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+      .end { justify-content: flex-end; margin-bottom: 0; }
+      button:disabled, select:disabled { opacity: .6; cursor: default; }
+      dialog { width: min(96vw, 900px); max-height: 92vh; overflow: auto; }
+      dialog.ask { width: min(92vw, 420px); }
+      dialog > img { display: block; width: 100%; max-height: 65vh; object-fit: contain; border-radius: 8px; }
+      .more { display: block; margin: 12px auto 0; }
+      .pill[aria-pressed="true"] { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); }
+      .photo[aria-pressed] { outline-offset: -4px; }
+      .photo[aria-pressed="true"] { outline: 4px solid var(--primary-color, #03a9f4); }
+      .photo .check { right: auto; left: 6px; bottom: auto; top: 6px; }
+      .photo[aria-pressed="false"] .check { opacity: .5; }
+      .photo[aria-pressed="true"] .check { background: var(--primary-color, #03a9f4); }
+      #bar { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px -16px -16px; padding: 12px 16px;
+        background: var(--card-background-color, #fff); border-top: 1px solid var(--divider-color, #ccc); border-radius: 0 0 12px 12px; }
+      #bar[hidden] { display: none; }
+      #bar select { flex: 1 1 160px; width: auto; }
+    </style><ha-card><p id="status"></p><p id="error" role="alert" hidden></p><div id="filters" class="row"></div><div id="content"></div><div id="bar" hidden></div></ha-card>`;
+    this._observer = new IntersectionObserver((entries) => entries.forEach((entry) => {
+      if (!entry.isIntersecting) return;
+      this._observer.unobserve(entry.target);
+      this._picture(entry.target.dataset.photo, "small").then((url) => { entry.target.src = url; entry.target.hidden = false; }).catch(() => {});
+    }), { rootMargin: "300px" });
+  }
+
+  _$(selector) { return this.shadowRoot.querySelector(selector); }
+  _t(key) { return text(this._hass, key); }
+
+  set hass(hass) {
+    const language = this._hass?.locale?.language;
+    const connection = this._hass?.connection;
+    this._hass = hass;
+    if (connection !== hass.connection) this._restart();
+    else if (language !== hass.locale?.language) this._render();
+  }
+
+  connectedCallback() { this._restart(); }
+  disconnectedCallback() { this._stop(); }
+
+  _stop() {
+    this._turn = (this._turn || 0) + 1;
+    clearTimeout(this._retry);
+    this._unsubscribe?.();
+    this._unsubscribe = undefined;
+  }
+
+  async _restart() {
+    this._stop();
+    if (!this._hass || !this.isConnected) return;
+    const turn = this._turn;
+    try {
+      const unsubscribe = await this._hass.connection.subscribeMessage(
+        (library) => {
+          if (turn !== this._turn) return;
+          if (library.closed) { this._retry = setTimeout(() => this._restart(), 5000); return; }
+          this._library = library;
+          this._render();
+        },
+        { type: `${DOMAIN}/pets`, entity_id: this._config.vacuum },
+      );
+      if (turn === this._turn) this._unsubscribe = unsubscribe; else unsubscribe();
+      this._fail();
+    } catch (e) {
+      const message = this._t("pets_failed") + (await errorText(this._hass, e));
+      if (turn !== this._turn) return;
+      this._fail(message);
+      this._retry = setTimeout(() => this._restart(), 30000);
+    }
+  }
+
+  _fail(message = "") {
+    for (const node of this.shadowRoot.querySelectorAll("#error, dialog .error")) { node.textContent = message; node.hidden = !message; }
+  }
+
+  async _call(type, data) {
+    try {
+      await this._hass.callWS({ type: `${DOMAIN}/${type}`, entity_id: this._config.vacuum, ...data });
+      this._fail();
+      return true;
+    } catch (e) {
+      this._fail(await errorText(this._hass, e));
+      return false;
+    }
+  }
+
+  async _picture(photo, size) {
+    const key = `${photo}.${size}`;
+    if (!this._images.has(key)) {
+      // The small photo is drawn again when the animal is found later: it is only kept for a while.
+      if (this._images.size > 400) this._images.clear();
+      const request = this._hass.callWS({ type: `${DOMAIN}/pet_photo`, entity_id: this._config.vacuum, photo, size }).then((answer) => answer.image);
+      request.catch(() => this._images.delete(key));
+      this._images.set(key, request);
+    }
+    return this._images.get(key);
+  }
+
+  _name(label) { return label === "not_a_pet" ? this._t("not_a_pet") : this._library.pets.find((pet) => pet.id === label)?.name; }
+
+  _when(photo) {
+    const date = new Date(photo.seen * 1000).toLocaleString(this._hass.locale?.language, { dateStyle: "short", timeStyle: "short" });
+    return photo.room ? `${date} · ${photo.room}` : date;
+  }
+
+  _image(photo, open) {
+    const img = element("img", { alt: this._name(photo.label) || this._t("to_sort"), hidden: true });
+    img.dataset.photo = photo.id;
+    this._observer.observe(img);
+    const automatic = photo.label && !photo.manual;
+    const mark = icon("mdi:auto-fix");
+    mark.title = this._t("sorted_alone");
+    const box = element(open ? "button" : "span", { className: "photo" }, img, ...(automatic && open ? [mark] : []));
+    if (open && this._selecting) {
+      const mark = icon("mdi:check");
+      mark.className = "check";
+      box.append(mark);
+      box.dataset.select = photo.id;
+      box.setAttribute("aria-label", this._when(photo));
+      box.setAttribute("aria-pressed", this._selected.has(photo.id));
+      box.addEventListener("click", () => {
+        if (!this._selected.delete(photo.id)) this._selected.add(photo.id);
+        this._showSelection();
+      });
+    } else if (open) {
+      box.setAttribute("aria-label", this._when(photo));
+      box.addEventListener("click", () => this._openPhoto(photo));
+    }
+    return box;
+  }
+
+  // The list of the pets, then a new one, then "not a pet". For one photo or several.
+  _choice(photos, title, label) {
+    const select = element("select", {}, element("option", { value: "", textContent: title }),
+      ...this._library.pets.filter((pet) => pet.id !== label).map((pet) => element("option", { value: pet.id, textContent: pet.name })),
+      element("option", { value: "+", textContent: `+ ${this._t("new_pet")}` }),
+      ...(label === "not_a_pet" ? [] : [element("option", { value: "not_a_pet", textContent: this._t("not_a_pet") })]));
+    select.setAttribute("aria-label", photos.length === 1 ? `${title} ${this._when(photos[0])}` : title);
+    const ids = photos.map((photo) => photo.id);
+    select.addEventListener("change", async () => {
+      const pet = select.value;
+      if (!pet) return;
+      if (pet === "+") {
+        select.value = "";
+        this._askName(this._t("new_pet"), "", (name) => this._sort(ids, { name }));
+        return;
+      }
+      select.disabled = true;
+      if (!(await this._sort(ids, { pet }))) { select.disabled = false; select.value = ""; }
+    });
+    return select;
+  }
+
+  async _sort(photos, who) {
+    const done = await this._call("sort_pets", { photos, ...who });
+    if (done && this._selecting) this._select(false);
+    return done;
+  }
+
+  _select(on) {
+    this._selecting = on;
+    this._selected.clear();
+    this._render();
+  }
+
+  // Only touches what changes: photos do not blink at each choice.
+  _showSelection() {
+    const shown = [...this._$("#content").querySelectorAll("[data-select]")];
+    for (const box of shown) box.setAttribute("aria-pressed", this._selected.has(box.dataset.select));
+    const bar = this._$("#bar");
+    bar.hidden = !this._selecting;
+    if (!this._selecting) return;
+    const photos = this._library.photos.filter((photo) => this._selected.has(photo.id));
+    const all = element("button", { className: "pill", textContent: this._t("select_all") });
+    all.addEventListener("click", () => { shown.forEach((box) => this._selected.add(box.dataset.select)); this._showSelection(); });
+    const cancel = element("button", { className: "pill", textContent: this._t("cancel") });
+    cancel.addEventListener("click", () => this._select(false));
+    const choice = this._choice(photos, this._t("name_them"), this._filter);
+    choice.disabled = !photos.length;
+    const count = element("span", { textContent: this._t("selected") + photos.length });
+    count.setAttribute("role", "status");
+    bar.replaceChildren(count, all, choice, cancel);
+  }
+
+  _tileToSort(photo) {
+    const guess = photo.guess && this._name(photo.guess);
+    const tile = element("div", { className: "tile" }, this._image(photo, true), element("span", { className: "small", textContent: this._when(photo) }));
+    if (this._selecting) {
+      if (guess) tile.append(element("span", { className: "small", textContent: guess + this._t("question") }));
+      return tile;
+    }
+    if (guess) {
+      const yes = element("button", { className: "pill main", textContent: guess + this._t("question") });
+      yes.addEventListener("click", async () => {
+        yes.disabled = true;
+        if (!(await this._call("sort_pets", { photos: [photo.id], pet: photo.guess }))) yes.disabled = false;
+      });
+      tile.append(yes);
+    }
+    tile.append(this._choice([photo], this._t(guess ? "other" : "choose")));
+    return tile;
+  }
+
+  _tileSorted(photo) {
+    const tile = element("div", { className: "tile" }, this._image(photo, true), element("span", { className: "small", textContent: this._when(photo) }));
+    if (!this._selecting) tile.append(this._choice([photo], this._t("other"), photo.label));
+    return tile;
+  }
+
+  _filters(groups) {
+    const button = (label, name) => {
+      const b = element("button", { className: "pill", textContent: name });
+      b.setAttribute("aria-pressed", this._filter === label);
+      b.addEventListener("click", () => { this._filter = label; this._shown = 24; this._selected.clear(); this._render(); });
+      return b;
+    };
+    const select = element("button", { className: "pill", textContent: this._t("select") });
+    select.addEventListener("click", () => this._select(true));
+    this._$("#filters").replaceChildren(
+      ...(groups.length ? [button("", this._t("all")), ...groups.map((label) => button(label, this._name(label)))] : []),
+      ...(this._library.photos.length > 1 && !this._selecting ? [select] : []),
+    );
+  }
+
+  _status() {
+    const { recognition, pets, needed, accuracy } = this._library;
+    if (recognition === "off") return this._t("by_hand");
+    if (recognition === "unreachable") return this._t("no_answer");
+    const ready = pets.filter((pet) => pet.taught >= needed).length;
+    if (ready < 2) return this._t("first_two") + needed;
+    const missing = pets.filter((pet) => pet.taught < needed).map((pet) => `${pet.name} (${needed - pet.taught})`);
+    const measured = accuracy ? this._t("measured").replace("{sorted}", Math.round(accuracy.sorted * 100)).replace("{right}", Math.round(accuracy.right * 100)) : "";
+    return [this._t("recognizing"), measured, missing.length ? this._t("learning") + missing.join(", ") : ""].filter(Boolean).join(" ");
+  }
+
+  _more(photos, shown, tile, grow) {
+    const nodes = [element("div", { className: "grid" }, ...photos.slice(0, shown).map(tile))];
+    if (photos.length > shown) {
+      const more = element("button", { className: "pill more", textContent: `${this._t("show_more")} (${photos.length - shown})` });
+      more.addEventListener("click", grow);
+      nodes.push(more);
+    }
+    return nodes;
+  }
+
+  _render() {
+    if (!this._library || !this._hass) return;
+    const { photos, pets } = this._library;
+    this._$("#status").textContent = this._status();
+    if (this._library.recognition === "off") this._$("#status").append(" ", element("a", { href: DOCUMENTATION + this._t("how_page"), target: "_blank", rel: "noreferrer", textContent: this._t("how") }));
+    const groups = [...pets.map((pet) => pet.id), ...(photos.some((photo) => photo.label === "not_a_pet") ? ["not_a_pet"] : [])];
+    if (!groups.includes(this._filter)) this._filter = "";
+    const known = new Set(photos.map((photo) => photo.id));
+    for (const id of this._selected) if (!known.has(id)) this._selected.delete(id);
+    this._filters(groups);
+    const filter = this._filter;
+    const grow = () => { this._shown += 48; this._render(); };
+    // With a name: the photos that could be this pet, then its own.
+    const waiting = photos.filter((photo) => !photo.label && (!filter || photo.guess === filter));
+    const nodes = [];
+    if (!filter || waiting.length) nodes.push(element("h3", { textContent: `${this._t("to_sort")} (${waiting.length})` }));
+    if (waiting.length) nodes.push(...this._more(waiting, this._shown, (photo) => this._tileToSort(photo), grow));
+    else if (!filter) nodes.push(element("p", { textContent: this._t(photos.length ? "nothing_to_sort" : "no_pets") }));
+    if (filter) {
+      const own = photos.filter((photo) => photo.label === filter);
+      nodes.push(element("h3", { textContent: `${this._name(filter)} (${own.length})` }));
+      if (own.length) nodes.push(...this._more(own, this._shown, (photo) => this._tileSorted(photo), grow));
+      else nodes.push(element("p", { textContent: this._t("no_photos") }));
+    } else if (groups.length) {
+      nodes.push(element("h3", { textContent: this._t("pets") }), element("div", { className: "grid" }, ...groups.map((label) => {
+        const own = photos.filter((photo) => photo.label === label);
+        const tile = element("button", { className: "tile" }, own.length ? this._image(own[0], false) : element("span", { className: "photo" }),
+          element("span", { className: "name", textContent: this._name(label) }), element("span", { className: "small", textContent: `${own.length} ${this._t("photos")}` }));
+        if (own.length && label !== "not_a_pet") tile.append(element("span", { className: "small", textContent: this._t("last_seen") + this._when(own[0]) }));
+        tile.addEventListener("click", () => { if (this._selecting) this._select(false); this._openPet(label); });
+        return tile;
+      })));
+    }
+    this._$("#content").replaceChildren(...nodes);
+    this._showSelection();
+    this._gallery?.();
+  }
+
+  _dialog(title, className = "") {
+    const d = element("dialog", { className }, element("h2", { textContent: title }), element("p", { className: "error", hidden: true }));
+    d.querySelector(".error").style.color = "var(--error-color, #db4437)";
+    d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
+    d.addEventListener("close", () => d.remove());
+    this.shadowRoot.append(d);
+    return d;
+  }
+
+  _buttons(d, ...actions) {
+    const close = element("button", { className: "pill", textContent: this._t(actions.length ? "cancel" : "close") });
+    close.addEventListener("click", () => d.close());
+    return element("div", { className: "row end" }, close, ...actions.map(([key, run]) => {
+      const b = element("button", { className: "pill main", textContent: this._t(key) });
+      b.addEventListener("click", async () => {
+        b.disabled = true;
+        if (await run()) d.close(); else b.disabled = false;
+      });
+      return b;
+    }));
+  }
+
+  _askName(title, value, save) {
+    const d = this._dialog(title, "ask");
+    const input = element("input", { value, maxLength: 40, placeholder: this._t("pet_name") });
+    input.setAttribute("aria-label", this._t("pet_name"));
+    const buttons = this._buttons(d, ["save", async () => !!input.value.trim() && save(input.value)]);
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") buttons.lastChild.click(); });
+    d.append(element("div", { className: "row" }, input), buttons);
+    d.showModal();
+    input.focus();
+  }
+
+  _ask(title, question, key, run) {
+    const d = this._dialog(title, "ask");
+    d.append(element("p", { textContent: question }), this._buttons(d, [key, run]));
+    d.showModal();
+  }
+
+  _openPet(label) {
+    const d = this._dialog(this._name(label));
+    const zone = element("div");
+    let shown = 24;
+    d.append(zone, this._buttons(d));
+    this._gallery = () => {
+      const name = this._name(label);
+      if (!name) { d.close(); return; }
+      d.querySelector("h2").textContent = name;
+      const own = this._library.photos.filter((photo) => photo.label === label);
+      const alone = own.filter((photo) => !photo.manual);
+      const actions = element("div", { className: "row" });
+      const add = (key, run) => {
+        const b = element("button", { className: "pill", textContent: this._t(key) });
+        b.addEventListener("click", run);
+        actions.append(b);
+      };
+      if (alone.length) add("confirm_all", (e) => { e.target.disabled = true; this._call("sort_pets", { photos: alone.map((photo) => photo.id), pet: label }); });
+      if (label !== "not_a_pet") {
+        add("rename", () => this._askName(this._t("rename"), name, (value) => this._call("rename_pet", { pet: label, name: value })));
+        add("remove_pet", () => this._ask(name, this._t("remove_ask"), "remove", () => this._call("remove_pet", { pet: label })));
+      }
+      zone.replaceChildren(actions, ...this._more(own, shown, (photo) => this._tileSorted(photo), () => { shown += 48; this._gallery(); }));
+    };
+    d.addEventListener("close", () => { this._gallery = undefined; });
+    this._gallery();
+    d.showModal();
+  }
+
+  async _openPhoto(photo) {
+    const d = this._dialog(this._name(photo.label) || this._t("to_sort"));
+    const img = element("img", { alt: "" });
+    const erase = element("button", { className: "pill", textContent: this._t("delete_photo") });
+    erase.addEventListener("click", async () => { erase.disabled = true; if (await this._call("delete_pet_photos", { photos: [photo.id] })) d.close(); else erase.disabled = false; });
+    const buttons = this._buttons(d);
+    buttons.prepend(erase);
+    d.append(element("p", { textContent: this._when(photo) }), img, buttons);
+    d.showModal();
+    try {
+      img.src = await this._picture(photo.id, "full");
+    } catch (e) {
+      this._fail(await errorText(this._hass, e));
+    }
+  }
+
+  static getConfigForm() { return vacuumForm(); }
+  static getStubConfig(hass) { return firstVacuum(hass); }
+  getCardSize() { return 8; }
+  getGridOptions() { return { columns: "full" }; }
+}
+
 class RoborockVisionStrategy extends HTMLElement {
   // Title and icon proposed when the dashboard is added from the Home Assistant dialog.
   static async getCreateSuggestions(hass) {
@@ -563,7 +980,11 @@ class RoborockVisionStrategy extends HTMLElement {
     let { vacuums } = await hass.callWS({ type: `${DOMAIN}/vacuums` });
     if (config.vacuums) vacuums = vacuums.filter((v) => config.vacuums.includes(v.entities.vacuum));
     if (!vacuums.length) return { views: [{ title: "Roborock", cards: [{ type: "markdown", content: text(hass, "no_vacuum") }] }] };
-    return { views: vacuums.map((v) => RoborockVisionStrategy.view(v, hass)) };
+    const views = vacuums.map((v) => RoborockVisionStrategy.view(v, hass));
+    // One library for the account: the vacuums share it.
+    const first = vacuums.find((v) => v.entities.pet_photos_to_sort);
+    if (first) views.push({ title: text(hass, "pets"), path: "pets", icon: "mdi:paw", type: "panel", cards: [{ type: "custom:roborock-pets-card", vacuum: first.entities.vacuum }] });
+    return { views };
   }
 
   static view({ name, entities: e }, hass) {
@@ -617,6 +1038,7 @@ const ELEMENTS = {
   "roborock-start-card": RoborockStartCard,
   "roborock-choice-card": RoborockChoiceCard,
   "roborock-live-view-card": RoborockLiveViewCard,
+  "roborock-pets-card": RoborockPetsCard,
   "ll-strategy-dashboard-roborock-vision": RoborockVisionStrategy,
 };
 // Home Assistant replaces the registry of elements while it loads, and forgets those defined
@@ -638,9 +1060,10 @@ if (!window.customStrategies.some((s) => s.type === "roborock-vision")) {
 }
 window.customCards = window.customCards || [];
 if (!window.customCards.some((c) => c.type === "roborock-map-card")) {
-  const documentationURL = "https://github.com/Avataar120/roborock-vision";
+  const documentationURL = DOCUMENTATION;
   window.customCards.push(
     { type: "roborock-map-card", name: "Roborock Vision Map", description: text(undefined, "d_map"), documentationURL },
     { type: "roborock-live-view-card", name: "Roborock Vision Live", description: text(undefined, "d_live"), documentationURL },
+    { type: "roborock-pets-card", name: "Roborock Vision Pets", description: text(undefined, "d_pets"), documentationURL },
   );
 }

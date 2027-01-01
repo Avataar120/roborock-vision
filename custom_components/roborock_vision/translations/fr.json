@@ -51,15 +51,20 @@
       "init": {
         "title": "Roborock Vision",
         "data": {
-          "camera_pin": "Schéma vidéo"
+          "camera_pin": "Schéma vidéo",
+          "pets": "Garder les photos d'animaux",
+          "pets_url": "Adresse de l'application Roborock Vision Pets"
         },
         "data_description": {
-          "camera_pin": "Chiffres du schéma que vous dessinez dans l'application Roborock pour ouvrir la vidéo. Les points sont numérotés de gauche à droite depuis le haut : 1 2 3 / 4 5 6 / 7 8 9. Indiquez chaque point traversé par le trait. Seule l'empreinte demandée par le robot est enregistrée. Laissez vide pour garder le schéma actuel."
+          "camera_pin": "Chiffres du schéma que vous dessinez dans l'application Roborock pour ouvrir la vidéo. Les points sont numérotés de gauche à droite depuis le haut : 1 2 3 / 4 5 6 / 7 8 9. Indiquez chaque point traversé par le trait. Seule l'empreinte demandée par le robot est enregistrée. Laissez vide pour garder le schéma actuel.",
+          "pets": "Les photos d'animaux prises par le robot sont gardées dans Home Assistant, pour les classer par animal. Elles n'en sortent jamais. Désactiver ce réglage conserve les photos déjà prises.",
+          "pets_url": "Laissez vide : l'application est trouvée automatiquement quand elle est installée sur ce Home Assistant. À remplir seulement si elle tourne sur une autre machine, par exemple http://192.168.1.10:8101."
         }
       }
     },
     "error": {
-      "invalid_pattern": "Saisissez le schéma sous forme de 4 à 9 chiffres de 1 à 9, sans répétition. Les points sont numérotés de gauche à droite depuis le haut : 1 2 3 / 4 5 6 / 7 8 9."
+      "invalid_pattern": "Saisissez le schéma sous forme de 4 à 9 chiffres de 1 à 9, sans répétition. Les points sont numérotés de gauche à droite depuis le haut : 1 2 3 / 4 5 6 / 7 8 9.",
+      "recognition_unreachable": "L'application Roborock Vision Pets ne répond pas à cette adresse."
     }
   },
   "entity": {
@@ -87,6 +92,12 @@
           "strong": "Fort",
           "extreme": "Extrême"
         }
+      }
+    },
+    "sensor": {
+      "pet_photos_to_sort": {
+        "name": "Photos d'animaux à classer",
+        "unit_of_measurement": "photos"
       }
     }
   },
@@ -142,6 +153,21 @@
     },
     "scrub_needs_mopping": {
       "message": "Choisissez d'abord un mode avec lavage."
+    },
+    "pets_off": {
+      "message": "La bibliothèque d'animaux est désactivée. Activez-la avec Configurer, sur l'intégration Roborock Vision."
+    },
+    "pet_gone": {
+      "message": "Cet animal n'est plus dans la bibliothèque."
+    },
+    "pet_photo_gone": {
+      "message": "Cette photo n'est plus dans la bibliothèque."
+    },
+    "pet_name_missing": {
+      "message": "Saisissez un nom."
+    },
+    "pet_name_used": {
+      "message": "{name} est déjà dans la bibliothèque."
     }
   },
   "selector": {

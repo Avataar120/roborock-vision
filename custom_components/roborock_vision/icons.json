@@ -12,6 +12,11 @@
       "scrub_intensity": {
         "default": "mdi:waves"
       }
+    },
+    "sensor": {
+      "pet_photos_to_sort": {
+        "default": "mdi:paw"
+      }
     }
   },
   "services": {

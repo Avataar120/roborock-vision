@@ -8,6 +8,7 @@ Il fonctionne à côté de l'[intégration Roborock](https://www.home-assistant.
 
 - un **dashboard tout fait**, sans rien à construire ni à configurer. Vous [l'ajoutez depuis le menu de Home Assistant](#ajouter-le-dashboard-tout-fait) et il se remplit avec vos robots : carte, commandes, station, historique et entretien ;
 - une **carte** où il suffit de toucher une pièce pour la nettoyer, ou un objet ou un animal détecté pour voir sa photo ;
+- vos **animaux reconnus** sur les photos du robot, avec [leur propre page](#reconnaître-vos-animaux) ;
 - la **vidéo en direct**, avec des flèches pour piloter le robot et un bouton pour le renvoyer à sa base ;
 - les **modes de nettoyage de l'application Roborock**, dont *aspirer puis laver*.
 
@@ -98,7 +99,7 @@ type: custom:roborock-live-view-card
 entity: camera.mon_robot_camera
 ```
 
-`custom:roborock-start-card` (`vacuum`) et `custom:roborock-choice-card` (`entity` : un mode de nettoyage, ou un robot pour son aspiration) sont les boutons de démarrage et de mode.
+`custom:roborock-start-card` (`vacuum`) et `custom:roborock-choice-card` (`entity` : un mode de nettoyage, ou un robot pour son aspiration) sont les boutons de démarrage et de mode. `custom:roborock-pets-card` (`vacuum`) montre les animaux.
 
 ### Photos des objets détectés
 
@@ -106,9 +107,41 @@ Touchez un objet ou un animal sur la carte pour voir la photo prise par le robot
 
 1. Elle demande sa carte au robot et y lit les objets : position, type, certitude et nom de la photo. Elle comprend aussi le format plus long des robots récents.
 2. Quand vous touchez un objet, elle demande la grande photo au robot par le cloud Roborock. En cas d'échec, elle affiche la miniature.
-3. La photo est envoyée à votre navigateur et gardée en mémoire seulement, jamais écrite sur le disque.
+3. La photo est envoyée à votre navigateur et gardée en mémoire seulement, jamais écrite sur le disque, sauf les [photos d'animaux](#reconnaître-vos-animaux) si vous le demandez.
 
 Les objets sans photo n'affichent que leur type. Le robot vide sa liste d'objets à chaque nouveau nettoyage.
+
+### Reconnaître vos animaux
+
+Le robot photographie les animaux qu'il croise, puis oublie les photos au nettoyage suivant. Roborock Vision peut les garder et apprendre qui est qui : chaque animal a alors ses photos, avec la date et la pièce où il a été vu, et son nom sur la carte.
+
+La fonction est désactivée tant que vous ne l'activez pas :
+
+1. Allez dans **Paramètres → Appareils et services → Roborock Vision → Configurer** et activez **Garder les photos d'animaux**. Le dashboard reçoit une page **Animaux**. Actualisez la page de votre navigateur si elle n'apparaît pas.
+2. Installez l'application **Roborock Vision Pets**, qui reconnaît les animaux. Sans elle, tout fonctionne mais vous classez toutes les photos à la main.
+
+   [![Ajouter le dépôt à mon Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FAvataar120%2Froborock-vision)
+
+   Ou allez dans **Paramètres → Applications → Installer une application**, ouvrez **Dépôts** dans le menu, ajoutez `https://github.com/Avataar120/roborock-vision`, puis installez **Roborock Vision Pets** et démarrez-la. La première installation prend plusieurs minutes. L'intégration trouve l'application toute seule.
+3. Sur la page **Animaux**, dites qui est sur les photos : choisissez **Nouvel animal…** et donnez son nom une fois, puis choisissez-le dans la liste. Choisissez **Pas un animal** quand le robot s'est trompé.
+
+La reconnaissance démarre quand deux animaux ont au moins 5 photos classées à la main. Une photo qui montre clairement un animal est alors classée sans rien demander. En cas de doute, un nom est proposé et vous décidez.
+
+- L'apprentissage n'utilise que les photos que vous avez classées : ses erreurs ne sont donc jamais apprises. Touchez un animal pour vérifier ses photos et les corriger : celles classées automatiquement ont une petite baguette, et **Tout est juste** les fait toutes apprendre d'un coup.
+- Avec au moins 20 photos classées à la main sur plusieurs jours, la page indique les résultats de la reconnaissance sur vos propres animaux.
+- Les noms en haut de la page n'affichent que les photos d'un animal. **Sélectionner des photos** donne le même nom à plusieurs photos d'un coup.
+- Deux animaux qui se ressemblent sont difficiles à distinguer : attendez-vous à plus de questions.
+- Chaque robot avec caméra reçoit un capteur, **Photos d'animaux à classer**, pour une notification par exemple.
+- Les 200 dernières photos de chaque animal sont gardées, en priorité celles classées à la main. Le robot doit être connecté à Home Assistant pour que ses photos soient gardées.
+
+L'application demande un processeur 64 bits et environ 400 Mo de mémoire. Un Home Assistant installé sans applications (Container) peut aussi l'utiliser. Lancez-la sur un ordinateur de votre réseau, puis saisissez son adresse dans **Configurer**, par exemple `http://192.168.1.10:8101` :
+
+```
+docker build -t roborock-vision-pets "https://github.com/Avataar120/roborock-vision.git#main:pet_recognition"
+docker run -d --restart unless-stopped -p 8101:8101 --name roborock-vision-pets roborock-vision-pets
+```
+
+Elle n'a pas de mot de passe : gardez-la sur votre réseau domestique.
 
 ### Vidéo en direct et pilotage
 
@@ -144,9 +177,9 @@ Les robots capables de laver après avoir aspiré ont aussi deux sélecteurs : *
 
 - Toute personne qui peut ouvrir la caméra dans votre Home Assistant peut voir la vidéo, sans saisir le schéma. Prévenez les personnes qui vivent avec vous.
 - L'intégration enregistre l'empreinte du schéma demandée par le robot, pas le schéma lui-même. Un schéma est court, son empreinte est donc facile à inverser : traitez vos sauvegardes Home Assistant comme des données sensibles.
-- Les photos d'objets sont gardées en mémoire seulement.
+- Les photos d'objets sont gardées en mémoire seulement. Les photos d'animaux sont gardées dans Home Assistant, et dans ses sauvegardes, seulement si vous avez activé [cette option](#reconnaître-vos-animaux). Tous les calculs se font chez vous. Elles sont supprimées avec l'intégration.
 - La connexion à votre compte Roborock est enregistrée dans Home Assistant, comme celle de l'intégration officielle. Votre adresse e-mail et le code ne sont envoyés qu'à Roborock.
-- L'intégration ne contacte que les serveurs de Roborock et vos robots.
+- L'intégration ne contacte que les serveurs de Roborock, vos robots et l'application de reconnaissance.
 
 ## Dépannage
 
@@ -154,8 +187,9 @@ Les robots capables de laver après avoir aspiré ont aussi deux sélecteurs : *
 - **La vidéo ne démarre pas :** fermez-la d'abord dans l'application Roborock, un seul spectateur est possible à la fois. Certains modèles demandent d'appuyer sur un bouton du robot.
 - **Le schéma est refusé :** ouvrez **Configurer** sur l'intégration et saisissez-le à nouveau.
 - **Un nouveau robot n'apparaît pas :** rechargez l'intégration.
+- **L'application de reconnaissance ne répond pas :** vérifiez qu'elle est démarrée dans **Paramètres → Applications**. Les photos attendent, rien n'est perdu.
 - **Toujours bloqué :** activez le journal de débogage de l'intégration, réessayez, puis ouvrez un ticket avec le journal et les diagnostics. Ils ne contiennent ni le schéma, ni son empreinte, ni votre connexion, ni les identifiants du robot.
 
 ## Crédits
 
-La partie vidéo est basée sur [pickeld/roborock-camera](https://github.com/pickeld/roborock-camera) (MIT). Le projet utilise [python-roborock](https://github.com/Python-roborock/python-roborock), comme l'intégration de Home Assistant.
+La partie vidéo est basée sur [pickeld/roborock-camera](https://github.com/pickeld/roborock-camera) (MIT). Le projet utilise [python-roborock](https://github.com/Python-roborock/python-roborock), comme l'intégration de Home Assistant. Les animaux sont reconnus avec [YOLOX](https://github.com/Megvii-BaseDetection/YOLOX) et [DINOv2](https://github.com/facebookresearch/dinov2) (Apache 2.0).
