@@ -28,8 +28,10 @@ const TEXTS = {
     hanger: "Hanger", plastic_bag: "Plastic bag", bag: "Bag", card: "Card",
     pets: "Pets", to_sort: "Who is it?", question: "?", all: "All", select: "Select photos", select_all: "Select all", selected: "Selected: ", name_them: "Who are they?", no_photos: "No photo yet.", other: "Someone else…", choose: "Choose…", new_pet: "New pet…", not_a_pet: "Not a pet", pet_name: "Name of the pet",
     save: "Save", rename: "Rename", remove_pet: "Remove this pet", remove_ask: "Its photos will have to be sorted again.", remove: "Remove", delete_photo: "Delete this photo",
-    confirm_all: "All correct", photos: "photos", last_seen: "Last seen: ", nothing_to_sort: "No photo to sort.", no_pets: "The vacuum has not photographed any pet yet. Its photos will appear here after a cleaning.",
-    sorted_alone: "Sorted automatically", show_more: "Show more", pets_failed: "Pets unavailable: ", by_hand: "Photos are sorted by hand. Install the Roborock Vision Pets app to have them sorted automatically.", how: "How to install it", how_page: "#recognize-your-pets", no_answer: "The Roborock Vision Pets app does not answer. Photos are sorted by hand meanwhile.",
+    confirm_all: "All correct", photo_one: "photo", photo_other: "photos", last_seen: "Last seen: ", nothing_to_sort: "No photo to sort.", no_pets: "The vacuum has not photographed any pet yet. Its photos will appear here after a cleaning.",
+    sorted_alone: "Sorted automatically", show_more: "Show more", pets_failed: "Pets unavailable: ", off_title: "Pet recognition is not installed", by_hand: "For now, you sort every photo by hand. The free Roborock Vision Pets app recognizes your pets and sorts the photos for you. Everything stays at home.",
+    add_repository: "Add the repository", step_add: "Press “Add the repository”, then confirm in the window that opens.", step_install: "In the list of apps, open “Roborock Vision Pets” and press “Install”. It takes several minutes.", step_start: "Press “Start”, then open this page again: the app is found automatically.",
+    by_container: "Your Home Assistant cannot install apps: the app runs in Docker, on this computer or another one. The instructions give the commands to copy.", how: "Detailed instructions", how_page: "#recognize-your-pets", no_answer: "The Roborock Vision Pets app does not answer. Photos are sorted by hand meanwhile.",
     learning: "Learning. Photos to sort by hand before recognition starts: ", first_two: "Learning. Recognition starts with two pets that have this many photos sorted by hand: ", recognizing: "Recognition is on.", measured: "Tested on your photos: sorts {sorted} % by itself, {right} % of them right.",
     d_pets: "Pets photographed by a Roborock vacuum: sort the photos by pet and see where they were",
     d_dashboard: "Map, controls, live video, dock and maintenance of your Roborock vacuums",
@@ -52,8 +54,10 @@ const TEXTS = {
     hanger: "Cintre", plastic_bag: "Sac plastique", bag: "Sac", card: "Carte",
     pets: "Animaux", to_sort: "Qui est-ce ?", question: " ?", all: "Tous", select: "Sélectionner des photos", select_all: "Tout sélectionner", selected: "Sélection : ", name_them: "Qui est-ce ?", no_photos: "Pas encore de photo.", other: "Un autre…", choose: "Choisir…", new_pet: "Nouvel animal…", not_a_pet: "Pas un animal", pet_name: "Nom de l'animal",
     save: "Enregistrer", rename: "Renommer", remove_pet: "Retirer cet animal", remove_ask: "Ses photos seront à classer de nouveau.", remove: "Retirer", delete_photo: "Supprimer cette photo",
-    confirm_all: "Tout est juste", photos: "photos", last_seen: "Vu : ", nothing_to_sort: "Aucune photo à classer.", no_pets: "Le robot n'a pas encore photographié d'animal. Ses photos apparaîtront ici après un nettoyage.",
-    sorted_alone: "Classée automatiquement", show_more: "Afficher plus", pets_failed: "Animaux indisponibles : ", by_hand: "Les photos se classent à la main. Installez l'application Roborock Vision Pets pour qu'elles soient classées automatiquement.", how: "Comment l'installer", how_page: "/blob/main/README.fr.md#reconnaître-vos-animaux", no_answer: "L'application Roborock Vision Pets ne répond pas. En attendant, les photos se classent à la main.",
+    confirm_all: "Tout est juste", photo_one: "photo", photo_other: "photos", last_seen: "Vu : ", nothing_to_sort: "Aucune photo à classer.", no_pets: "Le robot n'a pas encore photographié d'animal. Ses photos apparaîtront ici après un nettoyage.",
+    sorted_alone: "Classée automatiquement", show_more: "Afficher plus", pets_failed: "Animaux indisponibles : ", off_title: "La reconnaissance des animaux n'est pas installée", by_hand: "Pour l'instant, vous classez chaque photo à la main. L'application gratuite Roborock Vision Pets reconnaît vos animaux et classe les photos à votre place. Tout reste chez vous.",
+    add_repository: "Ajouter le dépôt", step_add: "Appuyez sur « Ajouter le dépôt », puis confirmez dans la fenêtre qui s'ouvre.", step_install: "Dans la liste des applications, ouvrez « Roborock Vision Pets » et appuyez sur « Installer ». Cela prend plusieurs minutes.", step_start: "Appuyez sur « Démarrer », puis ouvrez de nouveau cette page : l'application est trouvée toute seule.",
+    by_container: "Votre Home Assistant ne peut pas installer d'applications : celle-ci se lance avec Docker, sur cet ordinateur ou un autre. Le mode d'emploi donne les commandes à copier.", how: "Mode d'emploi détaillé", how_page: "/blob/main/README.fr.md#reconnaître-vos-animaux", no_answer: "L'application Roborock Vision Pets ne répond pas. En attendant, les photos se classent à la main.",
     learning: "Apprentissage en cours. Photos à classer à la main avant la reconnaissance : ", first_two: "Apprentissage en cours. La reconnaissance démarre avec deux animaux ayant chacun ce nombre de photos classées à la main : ", recognizing: "Reconnaissance active.", measured: "Mesure sur vos photos : {sorted} % classées toutes seules, dont {right} % justes.",
     d_pets: "Animaux photographiés par un robot Roborock : classer les photos par animal et voir où ils étaient",
     d_dashboard: "Carte, commandes, vidéo en direct, station et entretien de vos robots Roborock",
@@ -627,6 +631,14 @@ class RoborockPetsCard extends HTMLElement {
       h2 { margin: 0; font-size: 20px; font-weight: 500; }
       h3 { margin: 24px 0 12px; font-size: 16px; font-weight: 500; }
       #status { margin: 0; color: var(--secondary-text-color, #666); }
+      #status.warning { padding: 16px; border-radius: 12px; background: #ff9800; color: #000; line-height: 1.45; }
+      #status.warning h2 { display: flex; align-items: center; gap: 8px; }
+      #status.warning p { margin: 8px 0 0; }
+      #status.warning ol { margin: 8px 0 0; padding-left: 24px; }
+      #status.warning .row { align-items: center; gap: 16px; margin: 12px 0 0; }
+      #status.warning a { color: #000; }
+      #status.warning a.add { padding: 12px 20px; border-radius: 24px; background: #212121; color: #fff; font-weight: 500; text-decoration: none; }
+      #status.warning a:focus-visible { outline: 3px solid #000; outline-offset: 2px; }
       #error { margin: 8px 0 0; color: var(--error-color, #db4437); }
       .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
       .tile { display: flex; flex-direction: column; gap: 6px; padding: 8px; min-width: 0; box-sizing: border-box; border-radius: 12px; text-align: left;
@@ -656,7 +668,7 @@ class RoborockPetsCard extends HTMLElement {
         background: var(--card-background-color, #fff); border-top: 1px solid var(--divider-color, #ccc); border-radius: 0 0 12px 12px; }
       #bar[hidden] { display: none; }
       #bar select { flex: 1 1 160px; width: auto; }
-    </style><ha-card><p id="status"></p><p id="error" role="alert" hidden></p><div id="filters" class="row"></div><div id="content"></div><div id="bar" hidden></div></ha-card>`;
+    </style><ha-card><div id="status"></div><p id="error" role="alert" hidden></p><div id="filters" class="row"></div><div id="content"></div><div id="bar" hidden></div></ha-card>`;
     this._observer = new IntersectionObserver((entries) => entries.forEach((entry) => {
       if (!entry.isIntersecting) return;
       this._observer.unobserve(entry.target);
@@ -864,13 +876,32 @@ class RoborockPetsCard extends HTMLElement {
 
   _status() {
     const { recognition, pets, needed, accuracy } = this._library;
-    if (recognition === "off") return this._t("by_hand");
     if (recognition === "unreachable") return this._t("no_answer");
     const ready = pets.filter((pet) => pet.taught >= needed).length;
     if (ready < 2) return this._t("first_two") + needed;
     const missing = pets.filter((pet) => pet.taught < needed).map((pet) => `${pet.name} (${needed - pet.taught})`);
     const measured = accuracy ? this._t("measured").replace("{sorted}", Math.round(accuracy.sorted * 100)).replace("{right}", Math.round(accuracy.right * 100)) : "";
     return [this._t("recognizing"), measured, missing.length ? this._t("learning") + missing.join(", ") : ""].filter(Boolean).join(" ");
+  }
+
+  // The app is missing: says what it brings and how to install it.
+  _install() {
+    const how = element("a", { href: DOCUMENTATION + this._t("how_page"), target: "_blank", rel: "noreferrer", textContent: this._t("how") });
+    const title = element("h2", {}, icon("mdi:alert"), element("span", { textContent: this._t("off_title") }));
+    const nodes = [title, element("p", { textContent: this._t("by_hand") })];
+    const components = this._hass.config?.components || [];
+    if (components.includes("hassio")) {
+      // Same page as the "My Home Assistant" links, without leaving this Home Assistant.
+      const query = `?repository_url=${encodeURIComponent(DOCUMENTATION)}`;
+      const add = element("a", { className: "add", textContent: this._t("add_repository") });
+      if (components.includes("my")) add.href = `/_my_redirect/supervisor_add_addon_repository${query}`;
+      else Object.assign(add, { href: `https://my.home-assistant.io/redirect/supervisor_add_addon_repository/${query}`, target: "_blank", rel: "noreferrer" });
+      nodes.push(
+        element("ol", {}, ...["step_add", "step_install", "step_start"].map((key) => element("li", { textContent: this._t(key) }))),
+        element("div", { className: "row" }, add, how),
+      );
+    } else nodes.push(element("p", { textContent: this._t("by_container") }), element("div", { className: "row" }, how));
+    return nodes;
   }
 
   _more(photos, shown, tile, grow) {
@@ -886,8 +917,10 @@ class RoborockPetsCard extends HTMLElement {
   _render() {
     if (!this._library || !this._hass) return;
     const { photos, pets } = this._library;
-    this._$("#status").textContent = this._status();
-    if (this._library.recognition === "off") this._$("#status").append(" ", element("a", { href: DOCUMENTATION + this._t("how_page"), target: "_blank", rel: "noreferrer", textContent: this._t("how") }));
+    const status = this._$("#status");
+    const missing = this._library.recognition === "off";
+    status.className = missing || this._library.recognition === "unreachable" ? "warning" : "";
+    status.replaceChildren(...(missing ? this._install() : [this._status()]));
     const groups = [...pets.map((pet) => pet.id), ...(photos.some((photo) => photo.label === "not_a_pet") ? ["not_a_pet"] : [])];
     if (!groups.includes(this._filter)) this._filter = "";
     const known = new Set(photos.map((photo) => photo.id));
@@ -910,7 +943,7 @@ class RoborockPetsCard extends HTMLElement {
       nodes.push(element("h3", { textContent: this._t("pets") }), element("div", { className: "grid" }, ...groups.map((label) => {
         const own = photos.filter((photo) => photo.label === label);
         const tile = element("button", { className: "tile" }, own.length ? this._image(own[0], false) : element("span", { className: "photo" }),
-          element("span", { className: "name", textContent: this._name(label) }), element("span", { className: "small", textContent: `${own.length} ${this._t("photos")}` }));
+          element("span", { className: "name", textContent: this._name(label) }), element("span", { className: "small", textContent: `${own.length} ${this._t(`photo_${new Intl.PluralRules(this._hass.locale?.language).select(own.length) === "one" ? "one" : "other"}`)}` }));
         if (own.length && label !== "not_a_pet") tile.append(element("span", { className: "small", textContent: this._t("last_seen") + this._when(own[0]) }));
         tile.addEventListener("click", () => { if (this._selecting) this._select(false); this._openPet(label); });
         return tile;

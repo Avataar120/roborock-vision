@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.1
+
+Changed:
+
+- The **Pets** page shows a clear orange message when the recognition app is not installed, with the steps and a button that adds the repository. It also stands out when the app does not answer.
+
+Fixed:
+
+- "1 photos" is now "1 photo" on the **Pets** page.
+
 ## 0.3.0
 
 Added:
